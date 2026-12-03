@@ -2,7 +2,7 @@
 
 노면과 스프링·댐퍼 조건을 바꾸며 한 바퀴의 움직임을 관찰하는 **Windows 3D 체험·실험 앱**입니다. 움직임을 본 뒤 차체 가속도, 서스펜션 이동량과 접지력 그래프로 같은 조건의 결과를 비교합니다.
 
-정식 **[1.4.0 릴리스](https://github.com/Ulsancl/suspension-simulator/releases/tag/v1.4.0)**는 구조와 힘·운동 상세 관찰을 개선한 버전입니다. 모델은 기존 `quarter-car-1.3`을 유지합니다. [제품 평가 기록](docs/consumer-release.md)의 실제 설치·1.2.0에서의 업데이트 검증은 이전 1.3.0의 기록이며, 1.4.0의 검사 범위는 아래 내용과 새 릴리스 설명을 따릅니다. 기술 검증과 유료 판매 개시는 별도입니다.
+현재 공개 Windows 설치판은 **1.4.1**입니다. 다음 **1.5.0 배포 후보**에서는 Blender 실험대와 계측 그래프를 같은 시각으로 되감아 볼 수 있습니다. [공개 1.4.1 다운로드](https://github.com/Ulsancl/suspension-simulator/releases/tag/v1.4.1) · [1.5.0 후보 릴리스 노트](docs/release-1.5.0.md)
 
 ![서스펜션 실험대](public/screenshots/suspension-workbench.png)
 
