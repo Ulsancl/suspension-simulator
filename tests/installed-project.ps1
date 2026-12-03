@@ -115,22 +115,27 @@ try {
 
   if ($Mode -eq 'Verify') {
     Click-Control 'single-event-btn'
-    $end = Wait-For 'completed trial' {
-      $times = Read-Times
-      if ($times.Latest -gt 0.2 -and (Control 'run-btn').Current.Name -eq '시뮬레이션 시작') { $times.Latest }
+    $peak = Wait-For 'peak travel marker in the completed trial' {
+      if ((Control 'run-btn').Current.Name -eq '시뮬레이션 시작') {
+        $events = Find-Element $window ([AutomationElement]::AutomationIdProperty) 'timeline-events'
+        if ($events) {
+          $events.FindAll([TreeScope]::Descendants, [PropertyCondition]::new(
+            [AutomationElement]::ControlTypeProperty, [ControlType]::Button)) |
+            Where-Object { $_.Current.Name -like '최대 이동량*' } | Select-Object -First 1
+        }
+      }
     }
-    $range = (Control 'timeline-scrubber').GetCurrentPattern([RangeValuePattern]::Pattern)
-    $range.SetValue([math]::Floor($range.Current.Maximum / 2))
+    $peak.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     $seek = Wait-For 'historical sample' {
       $times = Read-Times
-      if ($times.Latest -eq $end -and $times.Selected -gt 0 -and $times.Selected -lt $end) { $times.Selected }
+      if ($times.Selected -gt 0 -and $times.Selected -lt $times.Latest) { $times }
     }
     Click-Control 'timeline-play'
     $null = Wait-For 'replay reaching the captured endpoint' {
       $times = Read-Times
-      $times.Latest -eq $end -and $times.Selected -eq $end -and !(Control 'timeline-now').Current.IsEnabled
+      $times.Latest -eq $seek.Latest -and $times.Selected -eq $seek.Latest -and !(Control 'timeline-now').Current.IsEnabled
     }
-    Write-Output "Installed offline replay: selected $seek s, returned to $end s."
+    Write-Output "Installed offline replay: selected $($seek.Selected) s, returned to $($seek.Latest) s."
   }
   $completed = $true
 } finally {
