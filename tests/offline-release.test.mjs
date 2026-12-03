@@ -3,6 +3,9 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import { once } from 'node:events';
+import path from 'node:path';
+import { build } from 'vite';
 
 const url=process.env.SUSPENSION_TEST_URL || 'http://127.0.0.1:5175';
 const suffix=process.env.SUSPENSION_TEST_OUTPUT_SUFFIX||'';
@@ -16,8 +19,105 @@ const errors=[],external=[];
 page.on('pageerror',error=>errors.push(error.message));
 page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
 page.on('request',request=>{const address=request.url();if(address.startsWith('http')&&new URL(address).origin!==new URL(url).origin)external.push(address);});
-function rawRequest(pathname,method='GET') { return new Promise((resolve,reject)=>{const parsed=new URL(url);const request=http.request({hostname:parsed.hostname,port:parsed.port,path:pathname,method},response=>{let text='';response.on('data',chunk=>text+=chunk);response.on('end',()=>resolve({status:response.statusCode,text,headers:response.headers}));});request.on('error',reject);request.end();}); }
+function rawRequest(pathname, method = 'GET') {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const request = http.request({ hostname: parsed.hostname, port: parsed.port, path: pathname, method, agent: false }, response => {
+      let text = '';
+      response.on('data', chunk => text += chunk);
+      response.on('end', () => resolve({ status: response.statusCode, text, headers: response.headers }));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+async function verifyInterruptedUpdate() {
+  const update = await build({
+    logLevel: 'error', build: { write: false },
+    plugins: [{
+      name: 'offline-update-fixture',
+      transformIndexHtml: html => html.replace('<html lang="ko">', '<html lang="ko" data-update-fixture="new">'),
+      transform(source, id) {
+        if (id.endsWith('/src/main.js')) return source + '\nwindow.offlineUpdateFixture = true;';
+      },
+    }],
+  });
+  const files = new Map(update.output.map(item => ['/' + item.fileName, item.code ?? item.source]));
+  const entry = files.get('/index.html').match(/<script type="module"[^>]+src="([^"]+)"/)[1];
+  const stable = new Map(fs.readdirSync('dist', { recursive: true, withFileTypes: true })
+    .filter(file => file.isFile()).map(file => {
+      const filename = path.join(file.parentPath, file.name);
+      return ['/' + path.relative('dist', filename).split(path.sep).join('/'), fs.readFileSync(filename)];
+    }));
+  const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json',
+    webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain' };
+  let stage = 'original';
+  let missedDownloads = 0;
+  const updateRequests = [];
+  const server = http.createServer((request, response) => {
+    const pathname = request.url === '/' ? '/index.html' : request.url;
+    if (stage === 'interrupted') updateRequests.push(pathname);
+    if (stage === 'interrupted' && pathname === entry) {
+      missedDownloads++;
+      response.writeHead(503).end();
+    } else if (pathname === '/test-control') {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Update control</title>');
+    } else {
+      const file = (stage === 'original' ? undefined : files.get(pathname)) ?? stable.get(pathname);
+      if (file === undefined) return response.writeHead(404).end();
+      response.writeHead(200, { 'Content-Type': types[pathname.split('.').at(-1)] ?? 'application/octet-stream',
+        'Cache-Control': 'no-store' }).end(file);
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const updateContext = await browser.newContext();
+  try {
+    const address = `http://127.0.0.1:${server.address().port}/`;
+    const original = await updateContext.newPage();
+    await original.goto(address + 'test-control');
+    await original.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); });
+    await original.waitForFunction(() => navigator.serviceWorker.controller, null, { polling: 100 });
+    await original.evaluate(() => { window.originalWorker = navigator.serviceWorker.controller; });
+    assert.equal(stable.has(entry), false);
+
+    stage = 'interrupted';
+    await original.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      registration.addEventListener('updatefound', () => { window.failedWorker = registration.installing; }, { once: true });
+      await registration.update();
+    });
+    await original.waitForFunction(() => window.failedWorker?.state === 'redundant', null, { polling: 100 });
+    const next = await updateContext.newPage();
+    await next.goto(address, { waitUntil: 'domcontentloaded' });
+    assert.equal(await next.locator('html').getAttribute('data-update-fixture'), 'new');
+    assert.equal(await next.evaluate(() => !!window.suspensionLab), false);
+    assert.ok(missedDownloads >= 2, `Both the page and worker must request the missing bundle: ${updateRequests.join(', ')}`);
+    assert.equal(await original.evaluate(() => navigator.serviceWorker.controller === window.originalWorker), true);
+
+    await updateContext.setOffline(true);
+    await next.reload({ waitUntil: 'domcontentloaded' });
+    assert.equal(await next.locator('html').getAttribute('data-update-fixture'), null);
+    await next.waitForFunction(() => window.suspensionLab);
+
+    stage = 'complete';
+    await updateContext.setOffline(false);
+    await original.evaluate(async () => (await navigator.serviceWorker.ready).update().then(() => {}));
+    await original.waitForFunction(() => navigator.serviceWorker.controller !== window.originalWorker, null, { polling: 100 });
+    await updateContext.setOffline(true);
+    await next.reload({ waitUntil: 'domcontentloaded' });
+    assert.equal(await next.locator('html').getAttribute('data-update-fixture'), 'new');
+    await next.waitForFunction(() => window.suspensionLab && window.offlineUpdateFixture);
+  } finally {
+    await updateContext.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
 try {
+  await verifyInterruptedUpdate();
+  results.push('중단된 업데이트 후 이전 버전 복구 · 재시도 후 새 버전 오프라인 실행');
   await page.goto(url,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>window.suspensionLab);
   const manifest=await (await context.request.get(url+'/manifest.webmanifest')).json();
