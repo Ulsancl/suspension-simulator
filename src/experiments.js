@@ -97,7 +97,7 @@ function startExperiment(input, options) {
   };
 }
 
-function settledEstimate(config, duration, history) {
+export function settledEstimate(config, duration, history) {
   const thresholds = { travel: 0.002, bodyVelocity: 0.01, wheelVelocity: 0.02, minimumWindow: 0.5 };
   const method = '노면 자극 종료 후 트래블 ±2 mm, 차체 속도 ±10 mm/s, 휠 속도 ±20 mm/s가 기록 끝까지 최소 0.5초 유지되는 첫 구간. 120 Hz 기록을 사용한 추정값.';
   const base = { estimatedSeconds: null, status: 'not-applicable', eventEndTime: null, thresholds, method };

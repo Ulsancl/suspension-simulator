@@ -198,6 +198,12 @@ async function runChecks() {
     assert.equal(page.url().split('#')[0], 'app://suspension/');
     const values = await page.evaluate(async () => ({ desktop: window.suspensionDesktop.isDesktop, node: typeof window.require, storage: window.suspensionLab.getProductState(), offline: await window.suspensionLab.offlineReady, canvas: !!document.querySelector('#viewport canvas'), workers: 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistrations().then(items => items.length).catch(() => 0) : 0 }));
     assert.equal(values.desktop, true); assert.equal(values.node, 'undefined'); assert.equal(values.storage.ready, true); assert.equal(values.canvas, true); assert.equal(values.workers, 0);
+    const asset = await page.evaluate(() => {
+      const diagnostics = window.suspensionLab.getSceneDiagnostics();
+      return { url: new URL(diagnostics.asset.url, location.href).href, shell: diagnostics.mechanical.damper.modelNode };
+    });
+    assert.match(asset.url, /^app:\/\/suspension\/assets\/suspension-rig-.+\.glb$/);
+    assert.equal(asset.shell, 'DamperShell');
     assert.match(await page.locator('#project-save-status').textContent(), /이 앱에 자동 저장됨/);
     assert.equal(await page.locator('#install-app-btn').isVisible(), false);
     expectedProbeActive = true;

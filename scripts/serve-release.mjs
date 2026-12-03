@@ -8,7 +8,7 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.realpathSync(path.join(directory, fs.existsSync(path.join(directory, 'app')) ? 'app' : '../dist'));
 const port = Number(process.env.SUSPENSION_PORT || 5175);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('SUSPENSION_PORT must be 1024–65535');
-const mime = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.txt':'text/plain; charset=utf-8' };
+const mime = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.txt':'text/plain; charset=utf-8', '.glb': 'model/gltf-binary' };
 const within = candidate => candidate === root || candidate.startsWith(root + path.sep);
 const server = http.createServer((request, response) => {
   const finish = (status, text) => { response.writeHead(status, { 'Content-Type':'text/plain; charset=utf-8', 'X-Content-Type-Options':'nosniff' }); response.end(text); };

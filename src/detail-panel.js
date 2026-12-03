@@ -23,7 +23,7 @@ export function initDetailPanel() {
       ${card('순간 소산률 · 스트로크 한계', fact('power.damperLossW', '댐퍼 소산률', 'W') + fact('power.stopLossW', '스토퍼 감쇠 소산률', 'W') + fact('stop.bumpPenetrationM', '압축 한계 초과량', 'mm', 1000, 2) + fact('stop.reboundPenetrationM', '신장 한계 초과량', 'mm', 1000, 2) + fact('power.kineticRateW', '질량계 운동에너지 변화율', 'W') + '<p class="detail-caption">소산률은 댐퍼·스토퍼 감쇠 항의 힘 × 상대 속도입니다. 운동에너지 변화율은 모든 힘의 일을 포함합니다. 스토퍼는 유연한 힘 모델입니다.</p>')}
       ${card('타이어의 단방향 접촉', '<p class="detail-state" id="detail-tire-state"></p>' + fact('tire.compressionM', '타이어 압축량', 'mm', 1000, 2) + fact('tire.elasticTrialN', '탄성 시험항', 'N') + fact('tire.dampingTrialN', '감쇠 시험항', 'N') + fact('tire.rawForceN', '제약 전 시험력', 'N') + fact('tire.actualForceN', '실제 접촉력', 'N') + '<p class="detail-caption">압축량 ≤ 0이면 힘은 0입니다. 압축량이 양수여도 시험력이 음수이면 인장력을 차단합니다.</p>')}
       ${card('에어 스프링의 현재 상태', fact('air.absolutePressurePa', '절대 압력', 'bar', .00001, 3) + fact('air.gaugePressurePa', '게이지 압력', 'bar', .00001, 3) + fact('air.volumeM3', '현재 계산 용적', 'L', 1000, 3) + fact('air.minimumVolumeM3', '계산 용적 하한', 'L', 1000, 3) + '<p class="detail-caption" id="detail-air-note"></p>', 'detail-air-card')}
-    </div><p class="detail-footer">이 패널은 현재 실시간 시험만 표시합니다. 저장된 실험·차트 커서·누적 통계는 각 분석 화면에서 확인하세요.</p></div></details>`;
+    </div><p class="detail-footer">이 패널은 실험대에서 현재 선택한 시점의 상태를 표시합니다. 보관한 실험과 누적 통계는 각 분석 화면에서 확인하세요.</p></div></details>`;
   const updateRoadProfile = mountRoadProfile(panel);
   const fields = [...panel.querySelectorAll('.detail-fact')];
   const forceRows = [...panel.querySelectorAll('[data-force-key]')];

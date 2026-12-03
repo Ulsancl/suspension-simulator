@@ -2,6 +2,9 @@ import { parseBoundedJSON } from './project-input.js';
 import './style.css';
 import { SuspensionSimulation, DEFAULT_CONFIG, normalizeConfig, roadEventEndDistance } from './physics.js';
 import { SuspensionScene } from './scene.js';
+import { loadRigModel } from './rig-model.js';
+import { createTimeline, sampleAt } from './timeline.js';
+import './timeline.css';
 import { AnalysisCharts } from './charts.js';
 import { initProduct } from './product.js';
 import { initEngineering } from './engineering-ui.js';
@@ -24,6 +27,8 @@ const workspace = initWorkspace();
 const charts = new AnalysisCharts();
 const dashboard = initDashboard({getView:workspace.getView,getChartState:()=>charts.getState(),repaint:()=>charts.paint()});
 let running = false, singleStopDistance = null, scene, last = performance.now(), uiElapsed = 0;
+let reviewTime = null;
+const timeline = createTimeline(seek);
 let comparisons = { A: null, B: null };
 let appliedSceneOptions = '';
 let product, engineering;
@@ -37,10 +42,30 @@ function message(text, error = false) {
 }
 function setRunning(value) {
   running = !!value; last = performance.now();
-  $('#run-btn').innerHTML = running ? '<span aria-hidden="true">Ⅱ</span> 일시정지' : '<span aria-hidden="true">▶</span> 시뮬레이션 시작';
+  const startLabel = reviewTime === null ? '시뮬레이션 시작' : '기록 재생';
+  $('#run-btn').innerHTML = running ? '<span aria-hidden="true">Ⅱ</span> 일시정지' : `<span aria-hidden="true">▶</span> ${startLabel}`;
   $('#run-btn').setAttribute('aria-pressed', String(running));
-  $('#run-status').textContent = running ? 'RUNNING · 시험 중' : 'READY · 일시정지';
+  $('#timeline-play').textContent = running ? '일시정지' : startLabel;
+  $('#timeline-play').setAttribute('aria-pressed', String(running));
+  $('#run-status').textContent = reviewTime !== null ? '기록 탐색' : running ? 'RUNNING · 시험 중' : 'READY · 일시정지';
   $('#run-status').dataset.running = String(running);
+}
+function seek(time) {
+  reviewTime = time;
+  setRunning(false);
+  update(true);
+}
+
+function displayedState(live = sim.snapshot()) {
+  return reviewTime === null ? live : sampleAt(sim.history, live, reviewTime);
+}
+
+function advanceReview(seconds) {
+  reviewTime = Math.min(sim.state.time, reviewTime + seconds * sim.config.timeScale);
+  if (reviewTime >= sim.state.time) {
+    reviewTime = null;
+    setRunning(false);
+  }
 }
 function outputValue(key, value) {
   if (['springRate', 'tireRate'].includes(key)) return `${number(value / 1000, 0)} kN/m`;
@@ -108,7 +133,9 @@ function syncControls() {
 function setConfig(patch) {
   try { const candidate = normalizeConfig({ ...sim.config, ...patch }); new SuspensionSimulation(candidate); config = candidate; }
   catch (error) { message(`설정 적용 실패: ${error.message}`, true); syncControls(); return { ...sim.config }; }
-  if (singleStopDistance !== null) setRunning(false);
+  const wasReviewing = reviewTime !== null;
+  reviewTime = null;
+  if (singleStopDistance !== null || wasReviewing) setRunning(false);
   singleStopDistance = null;
   sim.reset(config);
   scene?.buildRig(sim.config); syncControls();
@@ -120,6 +147,7 @@ function reset() {
     setConfig({ singleEvent: false });
     return;
   }
+  reviewTime = null;
   sim.reset(sim.config);
   setRunning(false);
   update();
@@ -131,7 +159,7 @@ function options() {
 }
 
 function update(forceCharts = false) {
-  const s = sim.snapshot(), c = sim.config, m = sim.metrics();
+  const live = sim.snapshot(), s = displayedState(live), c = sim.config, m = sim.metrics();
   const geometry = scene?.update(s, c);
   $('#travel-value').textContent = number(s.travel * 1000, 1);
   $('#acceleration-value').textContent = number(c.holderMode === 'fixed' ? s.wheelAcceleration : s.bodyAcceleration, 1);
@@ -144,8 +172,11 @@ function update(forceCharts = false) {
   $('#rms-value').textContent = `${number(c.holderMode === 'fixed' ? m.rmsWheelAcceleration : m.rmsBodyAcceleration, 2)} m/s²`;
   $('#peak-value').textContent = `${number(c.holderMode === 'fixed' ? m.peakWheelAcceleration : m.peakBodyAcceleration, 2)} m/s²`;
   $('#contact-loss-value').textContent = `${number(m.contactLossPct, 1)} %`;
-  $('#duration-value').textContent = `${number(s.time, 1)} s`;
-  charts.update(sim.history, s, c);
+  $('#duration-value').textContent = `${number(live.time, 1)} s`;
+  $('#telemetry-time').textContent = `${reviewTime === null ? '현재' : '기록'} · ${number(s.time, 3)} s`;
+  $('#viewport-time').textContent = `t ${number(s.time, 3)} s`;
+  timeline.update(sim.history, live, s, c, reviewTime !== null, running);
+  charts.update(sim.history, s, c, live);
   if (forceCharts) charts.paint();
   engineering?.update(c, m);
   dashboard.update(s,c,m);
@@ -198,11 +229,13 @@ function tabs(road) {
   $('#tab-setup').setAttribute('aria-selected', String(!road)); $('#tab-road').setAttribute('aria-selected', String(road));
 }
 function toggleRunning() {
-  if (singleStopDistance !== null && sim.state.distance >= singleStopDistance) setConfig({ singleEvent: false });
+  if (reviewTime === null && singleStopDistance !== null && sim.state.distance >= singleStopDistance) setConfig({ singleEvent: false });
   setRunning(!running);
 }
 $('#run-btn').addEventListener('click', toggleRunning);
 $('#reset-btn').addEventListener('click', reset);
+$('#timeline-play').addEventListener('click', toggleRunning);
+$('#timeline-reset').addEventListener('click', reset);
 $('#single-event-btn').addEventListener('click', () => {
   if (sim.config.road === 'flat') { message('노면을 범프·턱·홀 등으로 선택해 주세요.'); return; }
   if (sim.config.roadHeight === 0) { message('통과 시험을 위해 노면 높이 · 깊이를 0보다 크게 설정해 주세요.'); return; }
@@ -250,53 +283,65 @@ $('#inspect-spring').addEventListener('click', () => beginInspection('spring'));
 $('#inspect-damper').addEventListener('click', () => beginInspection('damper'));
 $('#exit-inspection').addEventListener('click', endInspection);
 $('#inspection-banner-exit').addEventListener('click', endInspection);
-try {
-  scene = new SuspensionScene($('#viewport'), sim.config); scene.setQuality?.($('#render-quality')?.value || 'high'); $('#viewport-loading').hidden = true;
-} catch (error) {
-  $('#viewport-loading').textContent = `3D 그래픽을 시작하지 못했습니다. 브라우저의 하드웨어 가속을 확인해 주세요. (${error.message})`;
-  console.error(error);
-}
-syncControls(); setRunning(false); update();
-product = initProduct({ getConfig: () => ({ ...sim.config }), setConfig, setRunning, getScene: () => scene, notify: message });
-initDesktop({ notify: message });
-engineering = initEngineering({ getConfig: () => sim.config, setConfig, getMetrics: () => sim.metrics(), getRun: () => product.library.get(product.getState().selected[0]) || product.library.list()[0], notify: message });
-const offlineReady = initOffline(message);
-
-function tick(now) {
-  const dt = Math.max(0, (now - last) / 1000); last = now;
-  if (running && !document.hidden) {
-    const clock=advancePlayback(sim,dt,()=>{
-      if (singleStopDistance !== null && sim.state.distance >= singleStopDistance) {
-        setRunning(false);
-        message(sim.config.road === 'washboard' ? '요철 3개 파형 통과 시험을 완료했습니다.' : '장애물 1회 통과 시험을 완료했습니다.');
-        return false;
-      }
-      return true;
-    });
-    if(clock.stalled){setRunning(false);message('화면이 오래 지연되어 시험을 일시정지했습니다. 시작 버튼을 눌러 이어가세요.');}
+async function initialize() {
+  try {
+    const model = await loadRigModel();
+    scene = new SuspensionScene($('#viewport'), sim.config, model); scene.setQuality?.($('#render-quality')?.value || 'high'); $('#viewport-loading').hidden = true;
+  } catch (error) {
+    $('#viewport-loading').textContent = `3D 그래픽을 시작하지 못했습니다. 브라우저의 하드웨어 가속을 확인해 주세요. (${error.message})`;
+    console.error(error);
   }
-  uiElapsed += Math.min(dt,.1);
-  if (uiElapsed >= 1 / 30) { update(); uiElapsed = 0; } else { scene?.controls.update(); if (scene?.dirty) scene.render(); }
+  syncControls(); setRunning(false); update();
+  product = initProduct({ getConfig: () => ({ ...sim.config }), setConfig, setRunning, getScene: () => scene, notify: message });
+  initDesktop({ notify: message });
+  engineering = initEngineering({ getConfig: () => sim.config, setConfig, getMetrics: () => sim.metrics(), getRun: () => product.library.get(product.getState().selected[0]) || product.library.list()[0], notify: message });
+  const offlineReady = initOffline(message);
+
+  function tick(now) {
+    const dt = Math.max(0, (now - last) / 1000); last = now;
+    if (running && !document.hidden) {
+      if (reviewTime !== null) advanceReview(dt);
+      else {
+        const clock=advancePlayback(sim,dt,()=>{
+          if (singleStopDistance !== null && sim.state.distance >= singleStopDistance) {
+            setRunning(false);
+            message(sim.config.road === 'washboard' ? '요철 3개 파형 통과 시험을 완료했습니다.' : '장애물 1회 통과 시험을 완료했습니다.');
+            return false;
+          }
+          return true;
+        });
+        if(clock.stalled){setRunning(false);message('화면이 오래 지연되어 시험을 일시정지했습니다. 시작 버튼을 눌러 이어가세요.');}
+      }
+    }
+    uiElapsed += Math.min(dt,.1);
+    if (uiElapsed >= 1 / 30) { update(); uiElapsed = 0; } else { scene?.controls.update(); if (scene?.dirty) scene.render(); }
+    requestAnimationFrame(tick);
+  }
   requestAnimationFrame(tick);
+  document.addEventListener('visibilitychange',()=>{last=performance.now();});
+  window.suspensionLab = {
+    sim, getConfig: () => ({ ...sim.config }), setConfig, reset,
+    advance: (seconds) => { sim.advance(seconds); update(true); return sim.snapshot(); },
+    snapshot: () => sim.snapshot(), displayedState: () => ({ ...displayedState() }), history: () => sim.history.map(r => ({ ...r })), setRunning,
+    getComparisons: () => structuredClone(comparisons),
+    getChartState: () => charts.getState(),
+    getSceneDiagnostics: () => scene?.getDiagnostics?.() || {},
+    getDetail: () => suspensionDetail(sim.config, displayedState()),
+    getInspection: () => scene?.getInspection?.() || null, beginInspection, endInspection,
+    productReady: product.ready,
+    getProductState: product.getState, getExperiments: product.getRecords, getSweep: product.getSweep,
+    getMeasurementState: engineering.getState, getMeasurementResult: engineering.getResult,
+    getLinearProperties: engineering.getProperties, getBenchmarks: engineering.getBenchmark,
+    getWorkspaceView: workspace.getView, setWorkspaceView: workspace.show,
+    getDashboardState: dashboard.getState,
+    offlineReady,
+  };
+  window.advanceTime = (ms) => {
+    if (running && reviewTime !== null) advanceReview(ms / 1000);
+    else if (running) sim.advance(ms / 1000 * sim.config.timeScale);
+    update(true);
+  };
+  window.render_game_to_text = () => JSON.stringify({ mode: running ? 'running' : 'paused', coordinateSystem: 'SI; X=road direction, Y=up, Z=wheel axle; wheelY/bodyY relative to loaded static equilibrium; travel=wheelY-bodyY', config: sim.config, state: displayedState(), metrics: sim.metrics(), dashboard: dashboard.getState(), chartView: charts.getState() });
 }
-requestAnimationFrame(tick);
-document.addEventListener('visibilitychange',()=>{last=performance.now();});
-window.suspensionLab = {
-  sim, getConfig: () => ({ ...sim.config }), setConfig, reset,
-  advance: (seconds) => { sim.advance(seconds); update(true); return sim.snapshot(); },
-  snapshot: () => sim.snapshot(), history: () => sim.history.map(r => ({ ...r })), setRunning,
-  getComparisons: () => structuredClone(comparisons),
-  getChartState: () => charts.getState(),
-  getSceneDiagnostics: () => scene?.getDiagnostics?.() || {},
-  getDetail: () => suspensionDetail(sim.config, sim.snapshot()),
-  getInspection: () => scene?.getInspection?.() || null, beginInspection, endInspection,
-  productReady: product.ready,
-  getProductState: product.getState, getExperiments: product.getRecords, getSweep: product.getSweep,
-  getMeasurementState: engineering.getState, getMeasurementResult: engineering.getResult,
-  getLinearProperties: engineering.getProperties, getBenchmarks: engineering.getBenchmark,
-  getWorkspaceView: workspace.getView, setWorkspaceView: workspace.show,
-  getDashboardState: dashboard.getState,
-  offlineReady,
-};
-window.advanceTime = (ms) => { if (running) sim.advance(ms / 1000 * sim.config.timeScale); update(true); };
-window.render_game_to_text = () => JSON.stringify({ mode: running ? 'running' : 'paused', coordinateSystem: 'SI; X=road direction, Y=up, Z=wheel axle; wheelY/bodyY relative to loaded static equilibrium; travel=wheelY-bodyY', config: sim.config, state: sim.snapshot(), metrics: sim.metrics(), dashboard: dashboard.getState(), chartView: charts.getState() });
+
+initialize();

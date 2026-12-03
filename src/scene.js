@@ -7,7 +7,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { getGeometry, roadHeight } from './physics.js';
-import { part, block, cylinder, ring, align, vector, destroy, consolidate, fastener, bearing, adjustableRod, armLimb, wishboneWeb, springAssembly, annotation } from './rig-parts.js';
+import { part, block, cylinder, align, vector, destroy, consolidate, fastener, bearing, adjustableRod, armLimb, wishboneWeb, springAssembly, annotation } from './rig-parts.js';
 import { buildTire } from './tire-visual.js';
 
 const TAU = Math.PI * 2;
@@ -99,24 +99,10 @@ function rail(parent, length, position, mats, axis = 'y', width = .075) {
   return extrusion;
 }
 
-function brakeRotor(parent, radius, mats) {
-  const outer = radius * .49, inner = radius * .17, shape = new THREE.Shape(); shape.absarc(0, 0, outer, 0, TAU, false);
-  const center = new THREE.Path(); center.absarc(0, 0, inner, 0, TAU, true); shape.holes.push(center);
-  for (let row = 0; row < 2; row++) for (let i = 0; i < 26; i++) {
-    const angle = (i + row * .5) * TAU / 26, r = outer * (.72 + row * .14), hole = new THREE.Path();
-    hole.absarc(Math.cos(angle) * r, Math.sin(angle) * r, .0042, 0, TAU, true); shape.holes.push(hole);
-  }
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: .008, bevelEnabled: true, bevelSegments: 1, bevelSize: .001, bevelThickness: .001, curveSegments: 8, steps: 1 });
-  for (const z of [-.082, -.056]) part(parent, geo, mats.metal, [0, 0, z]);
-  for (let i = 0; i < 30; i++) {
-    const angle = i * TAU / 30, vane = block(parent, [.008, outer * .48, .023], [Math.sin(angle) * outer * .64, Math.cos(angle) * outer * .64, -.065], mats.darkMetal, .002); vane.rotation.z = -angle + .18;
-  }
-  const hat = cylinder(parent, inner * 1.10, .033, mats.darkMetal, [0, 0, -.065]); hat.rotation.x = Math.PI / 2;
-  ring(parent, outer * .93, .0008, mats.chrome, [0, 0, -.046]);
-}
 
 export class SuspensionScene {
-  constructor(container, config) {
+  constructor(container, config, model) {
+    this.rigModel = model;
     this.container = container; this.config = config; this.quality = 'high'; this.studioMode = 'studio'; this.componentFocus = 'all'; this.options = { links: true, forces: false, labels: true };
     this.frameTimes = []; this.renderCount = 0; this.lastRenderAt = -Infinity; this.cpuRenderMs = 0; this.exportCount = 0; this.labelViewVector = new THREE.Vector3();
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x0b131d); this.scene.fog = new THREE.FogExp2(0x0b131d, .065);
@@ -130,7 +116,7 @@ export class SuspensionScene {
     this.renderer.domElement.setAttribute('aria-label', '정밀 서스펜션 시험 장치 3D 뷰. 드래그로 회전, 휠로 확대합니다.');
     this.renderer.domElement.setAttribute('aria-description', '타이어 변형과 청록색 접지 표시는 모형 표현입니다. 힘 벡터는 표시용 축척입니다.');
     container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(34, 1, .025, 25);
+    this.camera = new THREE.PerspectiveCamera(36, 1, .025, 25);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true; this.controls.dampingFactor = .09; this.controls.minDistance = .30; this.controls.maxDistance = 10;
     this.controls.maxPolarAngle = Math.PI * .49;
@@ -141,11 +127,11 @@ export class SuspensionScene {
     this.scene.environment = this.environment.texture; this.scene.environmentIntensity = .85;
     room.dispose(); pmrem.dispose();
     this.hemiLight = new THREE.HemisphereLight(0xb7d5ee, 0x25202b, .52); this.scene.add(this.hemiLight);
-    this.keyLight = new THREE.DirectionalLight(0xffe9d5, 2.35); this.keyLight.position.set(-2.0, 4.5, 3.2); this.keyLight.castShadow = true;
+    this.keyLight = new THREE.DirectionalLight(0xffe6ca, 2.45); this.keyLight.position.set(-2.7, 4.5, 2.8); this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048); Object.assign(this.keyLight.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -1.8, near: .2, far: 11 });
     this.keyLight.target.position.set(0, .35, -.30); this.scene.add(this.keyLight.target);
     this.keyLight.shadow.bias = -.00008; this.keyLight.shadow.normalBias = .002; this.keyLight.shadow.radius = 3; this.scene.add(this.keyLight);
-    this.rimLight = new THREE.DirectionalLight(0x9ebfde, 1.55); this.rimLight.position.set(2.4, 2.9, -2.8); this.scene.add(this.rimLight);
+    this.rimLight = new THREE.DirectionalLight(0xa4d5ff, 1.82); this.rimLight.position.set(2.4, 2.9, -2.8); this.scene.add(this.rimLight);
     this.fillLight = new THREE.DirectionalLight(0xd5e0ed, .40); this.fillLight.position.set(-3, 1, -1); this.scene.add(this.fillLight);
     this.frontFill = new THREE.DirectionalLight(0xdbe4ef, .45); this.frontFill.position.set(0, .6, 4); this.scene.add(this.frontFill);
     this.floorMaterial = new THREE.MeshStandardMaterial({ color: 0x101720, roughness: .64, metalness: .18 });
@@ -178,55 +164,8 @@ export class SuspensionScene {
 
   buildTreadmill() {
     const mats = this.mats, base = new THREE.Group(); this.testBench = base; base.name = 'moving-road-dynamometer'; this.scene.add(base);
-    // Recess the lower deck below the deepest modeled road profile.
-    block(base, [7.45, .085, 1.34], [0, -.332, 0], mats.painted, .025);
-    for (const z of [-.684, .684]) {
-      block(base, [7.30, .215, .102], [0, -.183, z], mats.painted, .010);
-      rail(base, 7.50, [0, -.085, z], mats, 'x', .08);
-      block(base, [7.50, .039, .09], [0, -.036, z], mats.metal, .007);
-      block(base, [7.40, .006, .042], [0, -.011, z], mats.darkMetal, .002);
-      for (let i = 0; i < 37; i++) {
-        const tick = block(base, [.080, .006, .040], [-3.58 + i * .197, -.006, z], mats.caution, .001); tick.rotation.y = -.38;
-      }
-      for (let i = 0; i < 20; i++) fastener(base, [-3.54 + i * .374, -.027, z + (z > 0 ? .053 : -.053)], mats.chrome, .009, 'z');
-      for (const x of [-2.87, 2.87]) {
-        rail(base, .22, [x, -.27, z], mats, 'y', .11);
-        const foot = cylinder(base, .085, .025, mats.rubber, [x, -.374, z]); foot.name = 'vibration-isolating-foot';
-      }
-    }
-    // The wheel rides over a supported span between the two conveyor drums.
-    // The visible ribs, bearing plates and cable conduit belong to that load frame.
-    for (const x of [-.48, -.24, 0, .24, .48]) {
-      rail(base, 1.34, [x, -.290, 0], mats, 'z', .061);
-      for (const z of [-.718, .718]) {
-        block(base, [.145, .114, .023], [x, -.135, z], mats.darkMetal, .007);
-        for (const dx of [-.047, .047]) fastener(base, [x + dx, -.119, z + Math.sign(z) * .015], mats.metal, .008, 'z');
-      }
-    }
-    for (const x of [-.76, .76]) {
-      block(base, [.37, .132, .028], [x, -.183, .692], mats.painted, .012);
-      for (const dx of [-.13, .13]) fastener(base, [x + dx, -.183, .712], mats.metal, .010, 'z');
-      for (let i = 0; i < 7; i++) block(base, [.012, .051, .005], [x + (i - 3) * .024, -.183, .71], mats.darkMetal, .002);
-    }
-    const conduit = new THREE.CatmullRomCurve3([[.38,-.09,-.73],[.54,-.17,-.77],[1.05,-.23,-.77],[2.43,-.23,-.77],[3.02,-.20,-.86]].map(vector));
-    part(base, new THREE.TubeGeometry(conduit, 40, .013, 8), mats.rubber);
-    for (const x of [1.15, 1.48, 1.81, 2.14]) block(base, [.027, .036, .033], [x, -.23, -.769], mats.metal, .005);
-    this.rollers = [];
-    for (const x of [-3.60, 3.60]) {
-      const roller = cylinder(base, .116, 1.22, mats.darkMetal, [x, -.120, 0], 64); roller.rotation.x = Math.PI / 2; this.rollers.push(roller);
-      for (const z of [-.69, .69]) {
-        const cap = cylinder(base, .117, .078, mats.metal, [x, -.120, z], 48); cap.rotation.x = Math.PI / 2;
-        const end = cylinder(base, .036, .085, mats.chrome, [x, -.120, z * 1.073], 32); end.rotation.x = Math.PI / 2;
-        block(base, [.29, .27, .065], [x, -.11, z], mats.painted, .018);
-        fastener(base, [x, -.120, z * 1.082], mats.chrome, .022, 'z');
-      }
-    }
-    block(base, [.45, .24, .30], [3.04, -.19, -.84], mats.painted, .040);
-    const motor = cylinder(base, .102, .32, mats.metal, [3.04, -.17, -.99], 48); motor.rotation.x = Math.PI / 2;
-    for (let i = 0; i < 9; i++) {
-      const fin = cylinder(base, .115, .011, mats.darkMetal, [3.04, -.17, -.85 - i * .032], 48); fin.rotation.x = Math.PI / 2;
-    }
-    consolidate(base, this.rollers);
+    this.rigModel.instantiate('BeltFrame', base);
+    this.rollers = ['RollerLeft', 'RollerRight'].map(name => this.rigModel.instantiate(name, base));
     const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 256; const ctx = canvas.getContext('2d');
     const image = ctx.createImageData(256, 256), pixels = image.data;
     for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
@@ -256,17 +195,8 @@ export class SuspensionScene {
     const mats = this.mats;
     this.holderHeight=config.tireRadius+.88;
     this.holder = new THREE.Group(); this.holder.name = 'bolted-test-fixture'; this.rig.add(this.holder);
-    block(this.holder, [.89, .085, .48], [0, -.095, -.96], mats.metal, .016);
-    for (const x of [-.30, .30]) {
-      rail(this.holder, this.holderHeight, [x, this.holderHeight/2-.05, -1.10], mats, 'y', .09);
-      rail(this.holder, .53, [x, -.030, -1.02], mats, 'z', .08);
-      for (const z of [-.84, -1.18]) fastener(this.holder, [x, -.045, z], mats.chrome, .013, 'y');
-      const brace = cylinder(this.holder, .022, 1, mats.metal); align(brace, [x, -.050, -1.20], [x, .31, -1.08], true);
-      block(this.holder, [.085, .19, .03], [x, .12, -1.044], mats.darkMetal, .005);
-      for (const y of [.08, .17]) fastener(this.holder, [x, y, -1.022], mats.chrome, .011, 'z');
-    }
-    for (const y of [.115, .61, this.holderHeight-.08]) rail(this.holder, .70, [0, y, -1.10], mats, 'x', .075);
-    block(this.holder, [.53, .34, .045], [0, .55, -1.160], mats.painted, .012);
+    this.fixtureFrame = this.rigModel.instantiate('HolderFrame', this.holder);
+    this.fixtureFrame.scale.y = this.holderHeight / 1.22;
     // Cantilever cross members terminate at the actual chassis pivots.
     this.mounts = [];
     for (const point of geom.points.filter(p => p.kind === 'chassis')) {
@@ -289,34 +219,21 @@ export class SuspensionScene {
     }
     this.holderLabel = annotation(config.holderMode === 'fixed' ? '고정 홀더' : '가동 질량 홀더');
     this.holderLabel.position.set(-.06, this.holderHeight, -1.08); this.labelGroup.add(this.holderLabel);
+    // Keep the authored frame separate while batching the pivot hardware.
+    this.fixtureFrame.removeFromParent();
     consolidate(this.holder);
+    this.holder.add(this.fixtureFrame);
   }
 
   buildWheel(config) {
     const mats = this.mats, r = config.tireRadius;
     this.wheel = new THREE.Group(); this.wheel.name = 'wheel-and-brake'; this.rig.add(this.wheel);
     this.spin = new THREE.Group(); this.spin.name = 'rotating-alloy-wheel'; this.wheel.add(this.spin);
-    this.tire = buildTire(this.spin, r, mats);
-    const barrelProfile = [[r*.585,-.09],[r*.62,-.09],[r*.626,-.076],[r*.609,-.058],[r*.604,.065],[r*.626,.091],[r*.622,.107],[r*.590,.107]].map(([rad,z])=>new THREE.Vector2(rad,z));
-    const barrel = part(this.spin, new THREE.LatheGeometry(barrelProfile, 96), mats.darkMetal); barrel.rotation.x = Math.PI / 2; barrel.name = 'alloy-rim-barrel';
-    for (const z of [-.084,.104]) { ring(this.spin,r*.617,.0065,mats.chrome,[0,0,z],96); ring(this.spin,r*.587,.003,mats.metal,[0,0,z],96); }
-    for(let i=0;i<5;i++) for(const split of [-1,1]) {
-      const angle=i*TAU/5 + split*.065, inner=[Math.sin(angle)*r*.19,Math.cos(angle)*r*.19,.124], outer=[Math.sin(angle+split*.075)*r*.58,Math.cos(angle+split*.075)*r*.58,.084];
-      const spoke=block(this.spin,[.022,1,.022],[0,0,0],mats.metal,.005); align(spoke,inner,outer,true); spoke.name='concave-split-spoke';
-      const inset=block(this.spin,[.007,1,.003],[0,0,0],mats.darkMetal,.001); align(inset,[inner[0],inner[1],inner[2]+.012],[outer[0],outer[1],outer[2]+.012],true);
-    }
-    const hub=cylinder(this.spin,r*.176,.032,mats.metal,[0,0,.109]); hub.rotation.x=Math.PI/2;
-    const cap=cylinder(this.spin,r*.079,.038,mats.darkMetal,[0,0,.133]); cap.rotation.x=Math.PI/2;
-    ring(this.spin,r*.079,.0015,mats.chrome,[0,0,.153]);
-    for(let i=0;i<5;i++) { const a=i*TAU/5; fastener(this.spin,[Math.sin(a)*r*.121,Math.cos(a)*r*.121,.127],mats.chrome,.0095,'z'); }
-    const valve=cylinder(this.spin,.004,.021,mats.rubber,[r*.52,0,.107],16); valve.rotation.z=Math.PI/2;
-    brakeRotor(this.spin,r,mats);
-    consolidate(this.spin, this.tire.meshes);
-    const caliper=new THREE.Group(); this.wheel.add(caliper); caliper.position.set(-r*.39,r*.11,-.071); caliper.rotation.z=.27;
-    block(caliper,[.061,.151,.085],[0,0,0],mats.red,.019);
-    for(const y of [-.045,.045]) { block(caliper,[.074,.029,.095],[0,y,0],mats.red,.009); fastener(caliper,[.039,y,.044],mats.chrome,.006,'x'); }
-    block(caliper,[.012,.091,.002],[.006,0,.049],mats.metal,.003); caliper.name='fixed-red-brake-caliper';
-    consolidate(caliper);
+    this.tire = buildTire(this.spin, r, mats, this.rigModel);
+    this.wheelRim = this.rigModel.instantiate('WheelRim', this.spin);
+    this.brakeRotor = this.rigModel.instantiate('BrakeRotor', this.spin);
+    this.brakeCaliper = this.rigModel.instantiate('BrakeCaliper', this.wheel);
+    for (const part of [this.wheelRim, this.brakeRotor, this.brakeCaliper]) part.scale.set(r / .34, r / .34, 1);
     this.hubLabel=annotation('타이어 · 통풍 디스크', '#b8c4d4'); this.hubLabel.position.set(.45,.73,.14); this.hubLabel.scale.multiplyScalar(.94); this.labelGroup.add(this.hubLabel);
   }
 
@@ -328,13 +245,13 @@ export class SuspensionScene {
     this.lastGeometry=null; this.rigSignature = signature; this.needsFit = true; this.shadowsDirty=true;
     destroy(this.rig); destroy(this.linkGroup); destroy(this.labelGroup);
     const geom=getGeometry(config,0); this.buildHolder(geom,config); this.buildWheel(config);
-    this.components=['curved-radial-tire','directional-tread','embossed-sidewalls','concave-alloy-rim','drilled-vented-brake','fixed-caliper','bolted-t-slot-fixture','aligned-pivot-mounts','engineered-holder'];
+    this.components=['curved-radial-tire','directional-tread','embossed-sidewalls','concave-alloy-rim','slotted-vented-brake','fixed-caliper','bolted-t-slot-fixture','aligned-pivot-mounts','engineered-holder'];
     const mats=this.mats; this.linkParts=[]; this.webs=[]; this.crossbars=[];
     // Hub/knuckle segments describe the rigid upright, not additional arms.
     const structural=geom.links.filter(link => link.kind !== 'strut' && !(link.a==='lower-ball'&&link.b==='hub') && !(link.a==='hub'&&link.b==='upper-ball'));
     for(const link of structural) {
       const useArm=config.structure !== 'multilink' && link.kind !== 'tie';
-      const assembly=useArm ? armLimb(this.linkGroup,mats,`${link.kind}-forged-wishbone-limb`) : adjustableRod(this.linkGroup,mats,link.kind==='tie'?mats.chrome:link.a.includes('upper')?mats.teal:mats.metal,link.kind==='tie'?.0105:.017,link.kind==='tie'?'steering-tie-rod':'adjustable-multilink-rod');
+      const assembly=useArm ? armLimb(this.linkGroup,mats,`${link.kind}-forged-wishbone-limb`,this.rigModel) : adjustableRod(this.linkGroup,mats,link.kind==='tie'?mats.chrome:link.a.includes('upper')?mats.teal:mats.metal,link.kind==='tie'?.0105:.017,link.kind==='tie'?'steering-tie-rod':'adjustable-multilink-rod');
       this.linkParts.push({...link,assembly});
     }
     const pairs=[['lower-front','lower-rear','lower-ball']]; if(config.structure==='wishbone') pairs.push(['upper-front','upper-rear','upper-ball']);
@@ -353,7 +270,7 @@ export class SuspensionScene {
     this.axle=cylinder(this.linkGroup,.021,1,mats.chrome); this.axle.name='polished-hub-spindle';
     for(let i=0;i<4;i++) { const a=i*TAU/4; fastener(this.carrier,[Math.sin(a)*.054,Math.cos(a)*.054,-.078],mats.chrome,.008,'z'); }
     const neutralSpringLength=vector(geom.springTop).distanceTo(vector(geom.springBottom));
-    this.spring=springAssembly(this.linkGroup,mats,config.springType,config.structure==='macpherson',neutralSpringLength);
+    this.spring=springAssembly(this.linkGroup,mats,config.springType,config.structure==='macpherson',neutralSpringLength,this.rigModel);
     this.components.push(config.springType==='air'?'five-convolution-air-bellows':config.springType==='progressive'?'variable-pitch-helical-coil':'helical-coilover', 'damper-piston-collars-eyelets');
     this.linkLabel=annotation(config.structure==='wishbone'?'더블 위시본':config.structure==='multilink'?'5링크 서스펜션':'맥퍼슨 스트럿','#d5796e'); this.linkLabel.position.set(-.41,config.tireRadius+.12,-.39); this.linkLabel.scale.multiplyScalar(.88); this.labelGroup.add(this.linkLabel);
     this.springLabel=annotation(config.springType==='air'?'에어 벨로즈 · 댐퍼':config.springType==='progressive'?'가변 피치 코일':config.structure==='macpherson'?'일체형 스트럿':'코일오버 · 리저버','#c8b590'); this.springLabel.position.set(.42,config.tireRadius+.78,-.58); this.springLabel.scale.multiplyScalar(.83); this.labelGroup.add(this.springLabel);
@@ -456,8 +373,8 @@ export class SuspensionScene {
     this.environment=this.environments[this.studioMode]; this.scene.environment=this.environment.texture;
     this.floorMaterial.color.set(technical?0x8597a6:0x101720); this.floorMaterial.roughness=technical?.88:.64; this.floorMaterial.metalness=technical?.03:.18;
     this.grid.visible=technical;
-    this.hemiLight.intensity=technical?.85:.52; this.keyLight.intensity=technical?2.25:2.35;
-    this.rimLight.intensity=technical?.85:1.55; this.fillLight.intensity=technical?.60:.40; this.frontFill.intensity=technical?.35:.45;
+    this.hemiLight.intensity=technical?.85:.52; this.keyLight.intensity=technical?2.25:2.45;
+    this.rimLight.intensity=technical?.85:1.82; this.fillLight.intensity=technical?.60:.40; this.frontFill.intensity=technical?.35:.45;
     this.renderer.toneMappingExposure=technical?.86:1.04;
     this.applyInspectionVisibility();
     this.configureEffects(); this.dirty=true; this.render(true);
@@ -492,7 +409,7 @@ export class SuspensionScene {
     if(bounds.isEmpty()) return;
     const target=bounds.getCenter(new THREE.Vector3());
     const view=this.cameraView || 'iso';
-    const orientations={iso:focus==='wheel'?[-.44,.26,.86]:focus==='suspension'?[-.95,.25,.34]:[-.72,.26,.63],side:[-1,.14,0],front:[0,.14,1]};
+    const orientations={iso:focus==='wheel'?[-.44,.26,.86]:focus==='suspension'?[-.95,.25,.34]:[-.70,.34,.65],side:[-1,.14,0],front:[0,.14,1]};
     const direction=vector(orientations[view]).normalize(), right=new THREE.Vector3().crossVectors(UP,direction).normalize(), vertical=new THREE.Vector3().crossVectors(direction,right).normalize();
     const tangentY=Math.tan(THREE.MathUtils.degToRad(this.camera.fov/2)), tangentX=tangentY*this.camera.aspect;
     let distance=0;
@@ -618,7 +535,7 @@ export class SuspensionScene {
     this.renderer.setPixelRatio(ratio);
     const previousAspect=this.camera.aspect;
     this.camera.aspect=width/height;
-    this.camera.fov=width/height<.85?47:34; this.camera.updateProjectionMatrix(); this.renderer.setSize(width,height);
+    this.camera.fov=width/height<.85?47:36; this.camera.updateProjectionMatrix(); this.renderer.setSize(width,height);
     this.configureEffects(); if(this.componentFocus!=='all'||this.needsFit||Math.abs(previousAspect-this.camera.aspect)>.20) this.fitComponent();
     this.dirty=true; this.render(true);
   }
@@ -660,7 +577,7 @@ export class SuspensionScene {
     const points=Object.fromEntries(geom.points.map(p=>[p.id,point(p.position)]));
     this.holder.position.y=body-tireDeflection; this.holderLabel.position.y=this.holderHeight+body-tireDeflection;
     const hub=point(geom.hub); this.wheel.position.set(...hub);
-    this.wheel.rotation.set(THREE.MathUtils.degToRad(geom.camber||0),THREE.MathUtils.degToRad(geom.toe||0),0); this.spin.rotation.z=-state.distance/config.tireRadius;
+    this.wheel.rotation.set(THREE.MathUtils.degToRad(geom.camber||0),THREE.MathUtils.degToRad(geom.toe||0),0); this.spin.rotation.z=-state.wheelRotation;
     const displayedCompression=this.tire.update(state);
     align(this.axle,[hub[0],hub[1],hub[2]-.25],hub,true);
     align(this.knuckle,points['lower-ball'],points['upper-ball']);
@@ -671,7 +588,9 @@ export class SuspensionScene {
     for(const joint of this.joints) if(points[joint.id]) joint.mesh.position.set(...points[joint.id]);
     for(const web of this.webs) web.part.update(...web.ids.map(id=>points[id]));
     for(const bar of this.crossbars) align(bar.mesh,...bar.ids.map(id=>points[id]),true);
-    const a=point(geom.springTop),b=point(geom.springBottom); this.spring.update(a,b);
+    const a=point(geom.springTop),b=point(geom.springBottom);
+    this.damperDissipation = Math.max(0, state.damperForce * (state.wheelVelocity - state.bodyVelocity));
+    this.spring.update(a,b,this.damperDissipation);
     this.linkLabel.position.y=config.tireRadius+.12+body-tireDeflection; this.springLabel.position.y=config.tireRadius+.78+body-tireDeflection; this.hubLabel.position.y=hub[1]+config.tireRadius*1.14;
     this.labelLeaders.forEach(line=>{line.position.y=body-tireDeflection;});
     const position=this.roadMesh.geometry.attributes.position,edge=this.beltEdge.geometry.attributes.position;
@@ -689,7 +608,8 @@ export class SuspensionScene {
       }
     }
     position.needsUpdate=true; edge.needsUpdate=true; this.roadMesh.geometry.computeVertexNormals(); this.beltEdge.geometry.computeVertexNormals();
-    this.beltTexture.offset.x=state.distance/7.2*26; this.rollers.forEach(roller=>{roller.rotation.y=state.distance/.116;});
+    this.beltTexture.offset.x=state.distance/7.2*26;
+    for (const roller of this.rollers) roller.rotation.z = state.distance / .116;
     this.updateContactPatch(state,config,hub,displayedCompression,supportX);
     this.contactArrow.visible=Boolean(state.contact);
     this.contactArrow.position.set(supportX,roadHeight(supportX+state.distance,config),hub[2]+this.tire.widthM*.72); this.contactArrow.setLength(Math.min(.85,Math.max(.02,state.contactForce/9000)),.055,.026);
@@ -709,7 +629,18 @@ export class SuspensionScene {
     const visible=node=>{ for(let current=node;current;current=current.parent) if(!current.visible) return false; return true; };
     const actualVisible={wheel:visible(this.wheel),road:visible(this.roadMesh),fixture:visible(this.rig),floor:visible(this.floor),grid:visible(this.grid),labels:visible(this.labelGroup),forces:visible(this.forceGroup),links:visible(this.linkGroup),spring:visible(this.spring.group),footprint:visible(this.contactShadow)};
     actualVisible.otherLinks=this.linkGroup.children.some(node=>node!==this.spring.group&&visible(node));
-    return { actualVisible,inspection:this.getInspection(),camera:this.getCameraState(),mechanical:this.spring.getDiagnostics(),tire:{...this.tirePresentation},structure:this.config.structure,springType:this.config.springType,quality:this.quality,studioMode:this.studioMode,componentFocus:this.componentFocus,components:[...this.components],triangles:this.renderer.info.render.triangles,draws:this.renderer.info.render.calls,geometries:this.renderer.info.memory.geometries,textures:this.renderer.info.memory.textures,coilBufferVertices:this.spring.coilGeometry.attributes.position.count,pixelRatio:this.renderer.getPixelRatio(),canvas:{width:this.renderer.domElement.width,height:this.renderer.domElement.height},shadowEnabled:this.renderer.shadowMap.enabled,shadowMapSize:this.renderer.shadowMap.enabled?this.keyLight.shadow.mapSize.x:0,environmentIntensity:this.scene.environmentIntensity,postprocessing:{ssao:this.postprocessingEnabled,samples:this.postprocessingEnabled?this.aoKernel:0,multisample:this.postprocessingEnabled?4:0},fpsLimit:60,renderCount:this.renderCount,framesLastSecond:this.frameTimes.filter(time=>now-time<=1000).length,cpuRenderMs:this.cpuRenderMs,exportCount:this.exportCount,fitBounds:this.fitBounds,wheelVisible:this.wheel.visible,model:'quarter-car vertical / illustrative linkage',units:'m',topology:{aArms:this.webs.length,rods:this.linkParts.filter(p=>p.assembly.group.name.includes('rod')).length,chassisMounts:this.mounts.length,struts:this.config.structure==='macpherson'?1:0} };
+    const asset = {
+      url: this.rigModel.url,
+      time: this.lastStateTime,
+      wheelY: this.wheel.position.y,
+      holderY: this.holder.position.y,
+      wheelRotation: this.spin.rotation.z,
+      rotorRotation: this.brakeRotor.parent.rotation.z,
+      caliperRotation: this.brakeCaliper.rotation.z,
+      rollerRotation: this.rollers[0].rotation.z,
+      damperDissipationWatts: this.damperDissipation,
+    };
+    return { asset, actualVisible,inspection:this.getInspection(),camera:this.getCameraState(),mechanical:this.spring.getDiagnostics(),tire:{...this.tirePresentation},structure:this.config.structure,springType:this.config.springType,quality:this.quality,studioMode:this.studioMode,componentFocus:this.componentFocus,components:[...this.components],triangles:this.renderer.info.render.triangles,draws:this.renderer.info.render.calls,geometries:this.renderer.info.memory.geometries,textures:this.renderer.info.memory.textures,coilBufferVertices:this.spring.coilGeometry.attributes.position.count,pixelRatio:this.renderer.getPixelRatio(),canvas:{width:this.renderer.domElement.width,height:this.renderer.domElement.height},shadowEnabled:this.renderer.shadowMap.enabled,shadowMapSize:this.renderer.shadowMap.enabled?this.keyLight.shadow.mapSize.x:0,environmentIntensity:this.scene.environmentIntensity,postprocessing:{ssao:this.postprocessingEnabled,samples:this.postprocessingEnabled?this.aoKernel:0,multisample:this.postprocessingEnabled?4:0},fpsLimit:60,renderCount:this.renderCount,framesLastSecond:this.frameTimes.filter(time=>now-time<=1000).length,cpuRenderMs:this.cpuRenderMs,exportCount:this.exportCount,fitBounds:this.fitBounds,wheelVisible:this.wheel.visible,model:'quarter-car vertical / illustrative linkage',units:'m',topology:{aArms:this.webs.length,rods:this.linkParts.filter(p=>p.assembly.group.name.includes('rod')).length,chassisMounts:this.mounts.length,struts:this.config.structure==='macpherson'?1:0} };
   }
 
   render(force=false) {

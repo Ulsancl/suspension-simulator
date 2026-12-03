@@ -127,14 +127,13 @@ export function adjustableRod(parent, mats, material = mats.metal, radius = .017
   }};
 }
 
-export function armLimb(parent, mats, name = 'forged-arm') {
+export function armLimb(parent, mats, name = 'forged-arm', model) {
   const group = new THREE.Group(); group.name = name; parent.add(group);
-  const arm = block(group, [.045, 1, .032], [0, 0, 0], mats.red, .010);
-  const spine = block(group, [.013, 1, .040], [0, 0, 0], mats.red, .004);
+  const arm = model.instantiate('ForgedArm', group);
   const tip = new THREE.Group(); group.add(tip);
   const joint = bearing(tip, [0, 0, 0], mats, .66, 'z');
   return { group, update(a, b) {
-    const length = align(group, a, b); arm.scale.y = Math.max(.001, length - .055); spine.scale.y = Math.max(.001, length - .10);
+    const length = align(group, a, b); arm.scale.y = Math.max(.001, length - .055);
     tip.position.y = length / 2; joint.rotation.z = -group.rotation.z;
   }};
 }
@@ -155,7 +154,7 @@ export function wishboneWeb(parent, mats) {
   }};
 }
 
-export function springAssembly(parent, mats, springType, integrated = false, neutralLength) {
+export function springAssembly(parent, mats, springType, integrated = false, neutralLength, model) {
   const group = new THREE.Group(); group.name = springType === 'air' ? 'air-bellows-damper' : integrated ? 'integrated-macpherson-strut' : 'coilover'; parent.add(group);
   const classified = [], sections = [], radius = integrated ? .043 : .031, bore = radius - .005;
   const classify = (mesh, category, visible = true) => {
@@ -170,7 +169,27 @@ export function springAssembly(parent, mats, springType, integrated = false, neu
     }
     return mesh;
   };
-  const body = annulus('hollow-damper-envelope', bore, radius, 1, [mats.red,mats.metal,mats.chrome], 'damper', true);
+  const shellName = integrated ? 'StrutShell' : 'DamperShell';
+  const body = model
+    ? classify(model.instantiate(shellName, group), 'damper')
+    : annulus('hollow-damper-envelope', bore, radius, 1, [mats.red,mats.metal,mats.chrome], 'damper', true);
+  const heatMaterials = [];
+  if (model) {
+    const cut = part(group, annularGeometry(bore, radius, 1, .001, true), [mats.red, mats.metal, mats.chrome]);
+    cut.name = 'hollow-damper-envelope-section';
+    cut.visible = false; cut.userData.presentationOnly = true;
+    sections.push({ mesh: body, cut, category: 'damper' });
+    body.userData.assetNode = shellName;
+    body.name = 'hollow-damper-envelope';
+    body.traverse(mesh => {
+      if (!mesh.isMesh || !mesh.material.emissive) return;
+      mesh.material = mesh.material.clone();
+      mesh.material.userData.owned = true;
+      mesh.material.emissive.set(0xa04617);
+      mesh.material.emissiveIntensity = 0;
+      heatMaterials.push(mesh.material);
+    });
+  }
   const piston = classify(cylinder(group, .013, 1, mats.chrome), 'damper'); piston.name = 'sliding-chrome-rod';
   const head = annulus('representative-piston-head', .013, bore - .0005, .014, mats.brass, 'damper');
   const wearBands = [-.0048, .0048].map(offset => ({ offset,
@@ -248,7 +267,9 @@ export function springAssembly(parent, mats, springType, integrated = false, neu
       cut.position.copy(mesh.position); cut.scale.copy(mesh.scale); if (cut.visible) mesh.visible = false;
     });
   }
-  return { group, coilGeometry, setInspection(id) { inspection = id; applyInspection(); }, update(a, b) {
+  return { group, coilGeometry, setInspection(id) { inspection = id; applyInspection(); }, update(a, b, dissipationWatts = 0) {
+    // A display accent encodes mechanical dissipation. Temperature is not a state variable.
+    heatMaterials.forEach(material => { material.emissiveIntensity = Math.min(.65, Math.max(0, dissipationWatts) / 3000); });
     const length = align(group, b, a), minY = -length / 2, maxY = length / 2;
     const bodyLength = length * .43, bodyBottom = minY + length * .035;
     body.scale.y = bodyLength; body.position.y = bodyBottom + bodyLength / 2;
@@ -299,7 +320,7 @@ export function springAssembly(parent, mats, springType, integrated = false, neu
       coilBounds: springType === 'air' ? null : bounds(coil), lowerEye: world(lowerEye), upperEye: world(upperEye),
       seats: { lowerYM: lowerSeat.position.y, upperYM: upperSeat.position.y, lowerTopYM: lowerSeat.position.y + lowerSeat.geometry.boundingBox.max.y, upperBottomYM: upperSeat.position.y + upperSeat.geometry.boundingBox.min.y,
         lowerContactYM: springType==='air'?null:coilGeometry.boundingBox?.min.y, upperContactYM: springType==='air'?null:coilGeometry.boundingBox?.max.y, lowerBoreRadiusM: radius + .0005, upperBoreRadiusM: .025 },
-      damper: { bodyLengthM: body.scale.y, bodyBoreRadiusM: bore, rodRadiusM: .013, guideBoreRadiusM: .0132, pistonRadiusM: bore - .0005,
+      damper: { modelNode: body.userData.assetNode, bodyLengthM: body.scale.y, bodyBoreRadiusM: bore, rodRadiusM: .013, guideBoreRadiusM: .0132, pistonRadiusM: bore - .0005,
         pistonYM: head.position.y, guideYM: gland.position.y, bodyBottomYM: body.position.y - body.scale.y / 2, bodyTopYM: body.position.y + body.scale.y / 2,
         variableEnvelope: true, hydraulicCircuitSolved: false, representativeRodStroke: true },
       visibleMeshes: group.children.filter(o => o.visible).map(o => o.name), cutaway: sections.some(({cut})=>cut.visible) ? 'closed half-section; internal parts retain full dimensions' : null };

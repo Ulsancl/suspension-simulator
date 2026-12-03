@@ -144,6 +144,7 @@
                 <div class="viewport-data"><span class="render-detail" id="render-detail-summary">볼트 · 조인트 · 코일 · 타이어 트레드</span><span class="speed-badge"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14a7 7 0 1 1 14 0M10 10l4-4M5 14h10" /></svg><strong id="speed-label">30 km/h</strong></span></div>
               </div>
               <div id="viewport-loading"><span class="loading-ring"></span><span>테스트 리그 준비 중</span><small>BUILDING THE TEST BENCH</small></div>
+              <span class="viewport-time" id="viewport-time">t 0.000 s</span>
               <div class="viewport-legend" aria-label="모델 색상 범례"><span><i class="dot red"></i>링크 · 댐퍼</span><span><i class="dot gray"></i>홀더 블록</span><span><i class="dot tire"></i>타이어</span></div>
               <div class="orbit-hint">드래그로 회전 <span>·</span> 스크롤로 확대</div>
             </div>
@@ -151,11 +152,22 @@
               <div class="playback-options"><label class="time-scale-label" for="time-scale">재생 속도</label><select id="time-scale" aria-label="시뮬레이션 재생 속도"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option></select><span class="toolbar-divider"></span><label class="toggle-label"><input type="checkbox" id="show-links" checked /><span>링크</span></label><label class="toggle-label"><input type="checkbox" id="show-forces" /><span>힘 벡터</span></label><label class="toggle-label"><input type="checkbox" id="show-labels" checked /><span>라벨</span></label></div>
               <div class="playback-actions"><div class="quality-control"><label for="render-quality">렌더 품질</label><select id="render-quality"><option value="ultra">초고품질</option><option value="high" selected>고품질</option><option value="standard">표준</option></select></div><button class="button button-small button-quiet" id="single-event-btn" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13h4l3-7 3 7h4" /></svg><span id="single-event-label">요철 1회</span></button><button class="icon-button" id="fit-btn" type="button" aria-label="카메라 전체 보기" title="전체 보기 (F)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4M3 13v4h4m6 0h4v-4" /></svg></button></div>
             </div>
+            <section id="session-timeline" class="session-timeline" aria-labelledby="timeline-title">
+              <div class="timeline-heading"><h3 id="timeline-title">시험 타임라인</h3><output id="timeline-time" for="timeline-scrubber">0.000 s</output><button id="timeline-now" type="button" class="button button-small button-outline" disabled>최신 시점</button></div>
+              <div class="timeline-transport" role="group" aria-label="타임라인 재생 제어"><button id="timeline-play" type="button" class="button button-small button-outline" aria-pressed="false">시뮬레이션 시작</button><button id="timeline-reset" type="button" class="button button-small button-quiet">초기화</button></div>
+              <div class="timeline-plot">
+                <div class="timeline-lanes" aria-hidden="true"><span>이동량</span><span>접지력</span><span>가속도</span></div>
+                <svg viewBox="0 0 720 60" preserveAspectRatio="none" role="img" aria-label="최근 기록의 이동량, 접지력, 가속도 추세와 재생 위치. 계열별 수치와 눈금은 응답 분석에서 확인할 수 있습니다."></svg>
+              </div>
+              <label class="timeline-seek"><span>시점 이동</span><input id="timeline-scrubber" type="range" min="0" max="0" value="0" step="1" disabled /></label>
+              <div class="timeline-summary"><strong id="timeline-state">현재 · 접지 중</strong><span id="timeline-delta"></span></div>
+              <div id="timeline-events" class="timeline-events" role="group" aria-label="주요 시점으로 이동" hidden></div>
+            </section>
             <div class="scene-tools"><div class="scene-view-controls"><label for="studio-mode">장면</label><select id="studio-mode"><option value="studio">스튜디오</option><option value="technical">기술 보기</option></select><label for="view-component">표시 부품</label><select id="view-component"><option value="all">전체 리그</option><option value="wheel">휠 · 타이어</option><option value="suspension">서스펜션</option></select></div><div class="scene-export-actions"><button id="capture-view-btn" type="button" class="button button-small button-quiet"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h4l1-2h4l1 2h4v11H3V6Z" /><circle cx="10" cy="11" r="3" /></svg>PNG 캡처</button><button id="export-model-btn" type="button" class="button button-small button-quiet"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 7 4v8l-7 4-7-4V6l7-4Zm-7 4 7 4 7-4M10 10v8" /></svg>3D 모델</button></div></div>
           </section>
 
           <section class="telemetry-section" aria-label="실시간 계측">
-            <div class="telemetry-heading"><h2>실시간 계측 <span>현재 재생 시점 · LIVE</span></h2><span id="contact-status" class="contact-status"><i class="dot cyan"></i>접지 유지</span></div>
+            <div class="telemetry-heading"><h2>계측 <span id="telemetry-time">현재 시점</span></h2><span id="contact-status" class="contact-status"><i class="dot cyan"></i>접지 유지</span></div>
             <div class="telemetry-grid">
               <article class="metric-card"><span class="metric-label">서스펜션 이동량<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-3-3 3 3 3-3M7 6l3-3 3 3" /></svg></span><div class="metric-reading"><strong id="travel-value">0.0</strong><span>mm</span></div><small>압축 + / 신장 −</small><div class="metric-rule cyan-rule"></div></article>
               <article class="metric-card"><span class="metric-label"><span id="acceleration-label">차체 가속도</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 12h4l2-7 3 11 2-4h3" /></svg></span><div class="metric-reading"><strong id="acceleration-value">0.00</strong><span>m/s²</span></div><small>승차감 · 수직 가속도</small><div class="metric-rule white-rule"></div></article>

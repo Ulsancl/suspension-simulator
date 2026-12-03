@@ -53,6 +53,8 @@ Space로 재생·정지, R로 초기화, F로 3D 확대, F11로 전체 화면을
 
 설정을 바꾸면 정적 평형에서 시험을 시작합니다. 표준 기록은 1–30초를 계산하며 화면 재생 속도는 기록의 물리 시간을 바꾸지 않습니다. PNG는 현재 화면, GLB는 현재 자세의 조립체와 메타데이터를 내보냅니다. GLB는 검증된 차량 CAD나 동적 애니메이션 파일이 아닙니다.
 
+실험대의 **시험 타임라인**은 최근 약 30초의 응답을 보여줍니다. 시점 이동 슬라이더와 주요 시점 버튼으로 과거 자세를 선택하면 3D, 계측값, 응답 그래프의 재생 위치가 함께 바뀝니다. 기록 재생은 계산을 다시 진행하지 않고, **최신 시점**에서 실시간 시험으로 돌아옵니다. [Blender 모델과 시점 탐색 안내](docs/rig-and-timeline.md)
+
 ## 기록 보관과 복구
 
 현재 설정과 보관 기록은 앱 저장소에 자동 저장하고 **프로젝트 저장/열기**로 JSON 백업과 이동을 지원합니다. 실시간 재생 이력은 닫기 전에 시험 기록으로 보관합니다. 원본 실측 CSV는 프로젝트 JSON에 포함하지 않으므로 별도 파일로 유지합니다.
@@ -92,6 +94,7 @@ npm run package:desktop
 npx playwright install chromium
 npm test
 npm run test:browser
+npm run test:timeline
 npm run test:product
 node tests/experiment-migration-browser.test.mjs
 npm run test:desktop
