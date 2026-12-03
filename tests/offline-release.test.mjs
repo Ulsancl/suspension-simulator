@@ -53,14 +53,17 @@ async function verifyInterruptedUpdate() {
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json',
     webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain' };
   let stage = 'original';
+  let offline = false;
   let missedDownloads = 0;
   const updateRequests = [];
   const server = http.createServer((request, response) => {
+    if (offline) return response.destroy();
     const pathname = request.url === '/' ? '/index.html' : request.url;
-    if (stage === 'interrupted') updateRequests.push(pathname);
+    if (stage !== 'original') updateRequests.push(`${stage} ${pathname}`);
     if (stage === 'interrupted' && pathname === entry) {
       missedDownloads++;
-      response.writeHead(503).end();
+      // Leave time for the page to observe the installing worker before it fails.
+      setTimeout(() => response.writeHead(503).end(), 200);
     } else if (pathname === '/test-control') {
       response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Update control</title>');
     } else {
@@ -96,16 +99,18 @@ async function verifyInterruptedUpdate() {
     assert.ok(missedDownloads >= 2, `Both the page and worker must request the missing bundle: ${updateRequests.join(', ')}`);
     assert.equal(await original.evaluate(() => navigator.serviceWorker.controller === window.originalWorker), true);
 
-    await updateContext.setOffline(true);
+    offline = true;
     await next.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(await next.locator('html').getAttribute('data-update-fixture'), null);
     await next.waitForFunction(() => window.suspensionLab);
 
     stage = 'complete';
-    await updateContext.setOffline(false);
+    offline = false;
     await original.evaluate(async () => (await navigator.serviceWorker.ready).update().then(() => {}));
-    await original.waitForFunction(() => navigator.serviceWorker.controller !== window.originalWorker, null, { polling: 100 });
-    await updateContext.setOffline(true);
+    await original.waitForFunction(() => navigator.serviceWorker.controller !== window.originalWorker, null, { polling: 100, timeout: 60000 }).catch(error => {
+      throw new Error(`Update did not activate. Requests: ${updateRequests.join(', ')}`, { cause: error });
+    });
+    offline = true;
     await next.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(await next.locator('html').getAttribute('data-update-fixture'), 'new');
     await next.waitForFunction(() => window.suspensionLab && window.offlineUpdateFixture);
@@ -120,16 +125,16 @@ try {
   results.push('중단된 업데이트 후 이전 버전 복구 · 재시도 후 새 버전 오프라인 실행');
   await page.goto(url,{waitUntil:'networkidle'});
   await page.waitForFunction(()=>window.suspensionLab);
-  const manifest=await (await context.request.get(url+'/manifest.webmanifest')).json();
+  const manifest=JSON.parse((await rawRequest('/manifest.webmanifest')).text);
   assert.equal(manifest.display,'standalone');assert.equal(manifest.start_url,'/');
-  for(const icon of manifest.icons)assert.equal((await context.request.get(url+'/'+icon.src.replace(/^\//,''))).status(),200);
-  assert.match(await (await context.request.get(url+'/THREE-LICENSE.txt')).text(),/MIT License/);
+  for(const icon of manifest.icons)assert.equal((await rawRequest('/'+icon.src.replace(/^\//,''))).status,200);
+  assert.match((await rawRequest('/THREE-LICENSE.txt')).text,/MIT License/);
   results.push('배포 매니페스트 · 아이콘 · Three.js 라이선스');
 
   const ready=await page.evaluate(()=>window.suspensionLab.offlineReady);
   assert.equal(ready.available,true);
   await page.waitForFunction(()=>navigator.serviceWorker.controller);
-  const assets=await (await context.request.get(url+'/asset-manifest.json')).json();
+  const assets=JSON.parse((await rawRequest('/asset-manifest.json')).text);
   const cached=await page.evaluate(async()=>{const keys=await caches.keys();const cache=await caches.open(keys.find(key=>key.startsWith('suspension-lab-')));return (await cache.keys()).map(request=>new URL(request.url).pathname);});
   for(const asset of ['/', '/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png',...assets])assert.ok(cached.includes(asset),asset+' must be precached');
   results.push('서비스 워커 활성화 · 전체 정적 에셋 사전 캐시');
