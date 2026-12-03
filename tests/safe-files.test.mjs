@@ -30,6 +30,17 @@ test('artifacts replace regular files atomically and directory publication keeps
   fs.mkdirSync(source); fs.writeFileSync(path.join(source, 'app'), 'new');
   const destination = path.join(root, 'release', 'windows');
   fs.mkdirSync(destination); fs.writeFileSync(path.join(destination, 'app'), 'old');
+  if (process.platform === 'win32') {
+    const rename = fs.renameSync;
+    let locked = true;
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (from === source && locked) {
+        locked = false;
+        throw Object.assign(new Error('Temporary sharing violation'), { code: 'EPERM' });
+      }
+      return rename(from, to);
+    });
+  }
   publishDirectory(root, source, destination);
   assert.equal(readInput(root, path.join(destination, 'app')).toString(), 'new');
 });
