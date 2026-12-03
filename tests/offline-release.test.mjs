@@ -53,17 +53,16 @@ async function verifyInterruptedUpdate() {
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', glb: 'model/gltf-binary',
     webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain' };
   let stage = 'original';
-  let offline = false;
+  const failedDownload = Promise.withResolvers();
   let missedDownloads = 0;
   const updateRequests = [];
   const server = http.createServer((request, response) => {
-    if (offline) return response.destroy();
     const pathname = request.url === '/' ? '/index.html' : request.url;
     if (stage !== 'original') updateRequests.push(`${stage} ${pathname}`);
     if (stage === 'interrupted' && pathname === entry) {
       missedDownloads++;
-      // Leave time for the page to observe the installing worker before it fails.
-      setTimeout(() => response.writeHead(503).end(), 200);
+      // Let the test observe the installing worker before its first response fails.
+      failedDownload.promise.then(() => response.writeHead(503).end());
     } else if (pathname === '/test-control') {
       response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Update control</title>');
     } else {
@@ -75,9 +74,17 @@ async function verifyInterruptedUpdate() {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  const port = server.address().port;
+  const disconnect = async () => {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  };
   const updateContext = await browser.newContext();
+  updateContext.setDefaultTimeout(60_000);
   try {
-    const address = `http://127.0.0.1:${server.address().port}/`;
+    const address = `http://127.0.0.1:${port}/`;
     const original = await updateContext.newPage();
     await original.goto(address + 'test-control');
     await original.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); });
@@ -91,6 +98,8 @@ async function verifyInterruptedUpdate() {
       registration.addEventListener('updatefound', () => { window.failedWorker = registration.installing; }, { once: true });
       await registration.update();
     });
+    await original.waitForFunction(() => window.failedWorker, null, { polling: 100 });
+    failedDownload.resolve();
     await original.waitForFunction(() => window.failedWorker?.state === 'redundant', null, { polling: 100 });
     const next = await updateContext.newPage();
     await next.goto(address, { waitUntil: 'domcontentloaded' });
@@ -99,24 +108,28 @@ async function verifyInterruptedUpdate() {
     assert.ok(missedDownloads >= 2, `Both the page and worker must request the missing bundle: ${updateRequests.join(', ')}`);
     assert.equal(await original.evaluate(() => navigator.serviceWorker.controller === window.originalWorker), true);
 
-    offline = true;
+    await disconnect();
     await next.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(await next.locator('html').getAttribute('data-update-fixture'), null);
     await next.waitForFunction(() => window.suspensionLab);
+    await next.evaluate(() => { window.recoveredWorker = navigator.serviceWorker.controller; });
 
     stage = 'complete';
-    offline = false;
+    server.listen(port, '127.0.0.1');
+    await once(server, 'listening');
     await original.evaluate(async () => (await navigator.serviceWorker.ready).update().then(() => {}));
     await original.waitForFunction(() => navigator.serviceWorker.controller !== window.originalWorker, null, { polling: 100, timeout: 60000 }).catch(error => {
       throw new Error(`Update did not activate. Requests: ${updateRequests.join(', ')}`, { cause: error });
     });
-    offline = true;
+    await next.waitForFunction(() => navigator.serviceWorker.controller && navigator.serviceWorker.controller !== window.recoveredWorker, null, { polling: 100 });
+    await disconnect();
     await next.reload({ waitUntil: 'domcontentloaded' });
     assert.equal(await next.locator('html').getAttribute('data-update-fixture'), 'new');
     await next.waitForFunction(() => window.suspensionLab && window.offlineUpdateFixture);
   } finally {
+    failedDownload.resolve();
     await updateContext.close();
-    await new Promise(resolve => server.close(resolve));
+    if (server.listening) await disconnect();
   }
 }
 

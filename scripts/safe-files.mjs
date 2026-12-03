@@ -79,16 +79,28 @@ export function copyInput(root, source, target) {
   }
 }
 
+function renameDirectory(source, target) {
+  // Windows may still have a newly built installer open for scanning.
+  const deadline = performance.now() + 5000;
+  for (let delay = 50; ; delay = Math.min(delay * 2, 500)) {
+    try { return fs.renameSync(source, target); } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || performance.now() >= deadline) throw error;
+      // Publication also runs from synchronous process exit handlers.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+    }
+  }
+}
+
 export function publishDirectory(root, source, target) {
   secureDirectory(root, path.dirname(target));
   if (fs.lstatSync(target, { throwIfNoEntry: false })) {
     checkTree(root, target);
     // Keep the previous generated result until the new one is published.
     const backup = path.join(path.dirname(source), 'previous');
-    fs.renameSync(target, backup);
-    try { fs.renameSync(source, target); } catch (error) { fs.renameSync(backup, target); throw error; }
+    renameDirectory(target, backup);
+    try { renameDirectory(source, target); } catch (error) { renameDirectory(backup, target); throw error; }
     fs.rmSync(backup, { recursive: true });
-  } else fs.renameSync(source, target);
+  } else renameDirectory(source, target);
 }
 
 export function artifactDirectory(root, destination) {
