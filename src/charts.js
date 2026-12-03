@@ -157,9 +157,10 @@ export class AnalysisCharts {
     if (!this.definitions.length) return;
     this.syncControls();
     const view = this.view(), rows = this.history.filter(row => row.time >= view.start && row.time <= view.end);
+    // Interval statistics use the recorded samples. The line also reaches the live playhead between samples.
+    this.paintSummaries(rows);
     if (this.live && this.live.time > (this.history.at(-1)?.time ?? -1) && this.live.time >= view.start && this.live.time <= view.end) rows.push(this.live);
     for (const definition of this.definitions) this.paintChart(definition, rows, view);
-    this.paintSummaries(rows);
     this.paintReadout();
     this.paintedTime = this.state.time;
   }
