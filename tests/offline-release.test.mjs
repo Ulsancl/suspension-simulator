@@ -50,7 +50,7 @@ async function verifyInterruptedUpdate() {
       const filename = path.join(file.parentPath, file.name);
       return ['/' + path.relative('dist', filename).split(path.sep).join('/'), fs.readFileSync(filename)];
     }));
-  const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json',
+  const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', glb: 'model/gltf-binary',
     webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain' };
   let stage = 'original';
   const failedDownload = Promise.withResolvers();

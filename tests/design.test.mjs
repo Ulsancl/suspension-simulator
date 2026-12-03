@@ -231,6 +231,11 @@ try {
   });
 
   await check('all analysis summaries compute correct RMS, extrema and contact loss for the visible interval', async () => {
+    await page.evaluate(() => {
+      const app = window.suspensionLab;
+      if (app.snapshot().time === app.history().at(-1).time) app.advance(0.001);
+    });
+    assert.ok((await snapshot()).time > (await history()).at(-1).time, 'exercise a live endpoint between recorded samples');
     const interval = await state();
     const rows = (await history()).filter(row => row.time >= interval.start && row.time <= interval.end);
     assert.ok(rows.length > 100);

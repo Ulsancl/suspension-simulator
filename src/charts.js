@@ -102,18 +102,18 @@ export class AnalysisCharts {
   }
 
   clampEnd(end) {
-    const newest = Math.max(this.state.time || 0, this.windowSeconds), oldest = this.history[0]?.time || 0;
+    const newest = Math.max(this.live?.time || 0, this.windowSeconds), oldest = this.history[0]?.time || 0;
     return clamp(end, Math.min(newest, oldest + this.windowSeconds), newest);
   }
   view() {
-    const end = this.follow ? Math.max(this.state.time || 0, this.windowSeconds) : this.clampEnd(this.end);
+    const end = this.clampEnd(this.follow ? Math.max(this.state.time || 0, this.windowSeconds) : this.end);
     return { start: end - this.windowSeconds, end };
   }
   getState() { return { windowSeconds: this.windowSeconds, follow: this.follow, ...this.view(), cursorTime: this.cursorTime, visibleSeries: [...this.visibleSeries], activeChart: this.activeChart }; }
   resetView() { this.follow = true; this.end = Math.max(this.state.time, this.windowSeconds); this.cursorTime = null; this.paint(); }
-  update(history, state, config) {
-    const reset = state.time < (this.state.time || 0) || history !== this.history;
-    this.history = history; this.state = state; this.config = config;
+  update(history, state, config, live = state) {
+    const reset = history !== this.history;
+    this.history = history; this.state = state; this.config = config; this.live = live;
     if (reset) { this.follow = true; this.end = Math.max(state.time, this.windowSeconds); this.cursorTime = null; }
     const now = performance.now();
     if (reset || (state.time !== this.paintedTime && now - this.lastPaint > 90)) { this.lastPaint = now; this.paint(); }
@@ -157,8 +157,10 @@ export class AnalysisCharts {
     if (!this.definitions.length) return;
     this.syncControls();
     const view = this.view(), rows = this.history.filter(row => row.time >= view.start && row.time <= view.end);
-    for (const definition of this.definitions) this.paintChart(definition, rows, view);
+    // Interval statistics use the recorded samples. The line also reaches the live playhead between samples.
     this.paintSummaries(rows);
+    if (this.live && this.live.time > (this.history.at(-1)?.time ?? -1) && this.live.time >= view.start && this.live.time <= view.end) rows.push(this.live);
+    for (const definition of this.definitions) this.paintChart(definition, rows, view);
     this.paintReadout();
     this.paintedTime = this.state.time;
   }
@@ -242,7 +244,12 @@ export class AnalysisCharts {
       for (const key of active) html += `<circle cx="${xx}" cy="${y(sample[key] * SERIES[key].scale)}" r="4" fill="${SERIES[key].color}" stroke="#101923" stroke-width="2"/>`;
       html += '</g>';
     }
-    if (!rows.length || this.state.time < .02) html += `<text x="${L + pw / 2}" y="${T + ph / 2}" fill="#70869d" text-anchor="middle" font-size="13">시험을 시작하면 응답이 기록됩니다.</text>`;
+    if (this.state.time >= view.start && this.state.time <= view.end && rows.length > 1) {
+      const xx = x(this.state.time);
+      html += `<line data-chart-layer="playhead" data-time="${this.state.time}" x1="${xx}" x2="${xx}" y1="${T}" y2="${T + ph}" stroke="#91ddd7" stroke-width="2"/>`;
+      for (const key of active) html += `<circle cx="${xx}" cy="${y(this.state[key] * SERIES[key].scale)}" r="3.5" fill="${SERIES[key].color}" stroke="#14212b" stroke-width="1.5"/>`;
+    }
+    if (!rows.length || (this.live?.time || 0) < .02) html += `<text x="${L + pw / 2}" y="${T + ph / 2}" fill="#70869d" text-anchor="middle" font-size="13">시험을 시작하면 응답이 기록됩니다.</text>`;
     if (!active.length) html += `<text x="${L + pw / 2}" y="${T + ph / 2}" fill="#a1b0c1" text-anchor="middle" font-size="13">범례를 눌러 표시할 데이터를 선택하세요.</text>`;
     svg.innerHTML = html;
     const label = document.getElementById(`${definition.key}-range-label`); if (label) label.textContent = `${format(view.start, 1)} – ${format(view.end, 1)} s · ${this.follow ? '실시간 추적' : '구간 탐색'}`;

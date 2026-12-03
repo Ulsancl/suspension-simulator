@@ -15,6 +15,7 @@
     "test:guide": "node tests/consumer-guide-browser.test.mjs",
     "test:storage": "node tests/experiment-migration-browser.test.mjs",
     "test:browser": "node tests/browser.test.mjs",
+    "test:timeline": "node tests/rig-timeline-browser.test.mjs",
     "test:detail": "node tests/detail-browser.test.mjs",
     "test:design": "node tests/design.test.mjs",
     "test:product": "node tests/product.test.mjs",

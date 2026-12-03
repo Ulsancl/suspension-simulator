@@ -62,9 +62,9 @@ function createTread(radius, widthScale) {
   return geometry;
 }
 
-export function buildTire(parent, radius, mats) {
+export function buildTire(parent, radius, mats, model) {
   const widthScale = THREE.MathUtils.clamp(radius / .34, .75, 1.28);
-  const carcass = part(parent, lathe(PROFILE, radius, widthScale), mats.rubber);
+  const carcass = part(parent, model.tireGeometry(radius, widthScale), mats.rubber);
   carcass.name = 'curved-shoulder-radial-tire';
   const tread = part(parent, createTread(radius, widthScale), mats.tread);
   tread.name = 'directional-tread-and-shoulder-blocks';

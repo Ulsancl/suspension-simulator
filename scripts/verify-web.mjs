@@ -23,6 +23,7 @@ const suites = [
   ['dashboard', 'tests/dashboard.test.mjs', devURL],
   ['layout', 'tests/design.test.mjs', devURL],
   ['mechanical inspection and live force details', 'tests/detail-browser.test.mjs', devURL],
+  ['Blender rig and synchronized timeline', 'tests/rig-timeline-browser.test.mjs', releaseURL, { SUSPENSION_TEST_OFFLINE: '1' }],
   ['offline web release', 'tests/offline-release.test.mjs', releaseURL],
 ];
 
@@ -75,10 +76,10 @@ try {
   await devServer.listen();
   releaseServer = startNode('scripts/serve-release.mjs', { SUSPENSION_PORT: String(releasePort) });
   await waitForRelease(releaseServer);
-  for (const [label, script, url] of suites) {
+  for (const [label, script, url, env] of suites) {
     assertRunning(releaseServer, 'Release server');
     console.log(`\nVerify ${label}: ${url}`);
-    const result = await startNode(script, { SUSPENSION_TEST_URL: url }).completion;
+    const result = await startNode(script, { ...env, SUSPENSION_TEST_URL: url }).completion;
     if (result.error) throw result.error;
     if (result.code !== 0) throw new Error(`${script} exited with code ${result.code} (signal ${result.signal || 'none'})`);
   }
