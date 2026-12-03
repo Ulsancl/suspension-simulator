@@ -1,14 +1,14 @@
 # Windows 설치·실행 안내
 
-이 브랜치의 1.4.0은 구조·상세 계측 개선 검토본입니다. 공개판의 기존 설치를 덮어쓰지 않고 소스 앱과 별도 실행 파일을 검증합니다. 아래 1.3.0 설치·업데이트 실적은 당시 공개판의 기록이며, 1.4.0을 사용자 PC에 설치했다는 뜻이 아닙니다. 변경 내용은 [상세 개선](detail-refinement.md)과 [구조 관찰](anatomy-detail.md)을 참조하세요.
+Windows x64의 다음 배포 후보는 **1.5.0**입니다. 후보 빌드의 변경 사항과 업데이트 방법은 [1.5.0 릴리스 노트](release-1.5.0.md)에 있습니다.
 
 <!-- current-release-guide -->
 
-대상은 **Suspension Lab 1.3.0**, 모델 `quarter-car-1.3`입니다. Windows x64 일반 체험용 기술 검증을 완료했습니다. 소스·독립 실행·오프라인·설치 파일 대조와 1.2.0에서의 실제 업데이트를 확인했습니다. 기술 검증과 유료 판매 개시는 별도이며, 제공 파일은 릴리스 페이지에서 확인합니다.
+현재 공개판은 **1.4.1**입니다. 1.5.0 후보도 같은 설치 경로·앱 저장소와 `quarter-car-1.3` 모델을 사용합니다. 아래 1.2.0 → 1.3.0 검증 표는 당시의 결과입니다.
 
 ## 설치와 첫 실행
 
-배포 위치는 [Releases](https://github.com/Ulsancl/suspension-simulator/releases)입니다. 실제 제공 파일은 해당 페이지에서 확인하며 `Suspension-Lab-Setup-1.3.0.exe`와 동명 `.sha256`을 함께 사용합니다.
+공개판을 설치하려면 설치 EXE와 같은 이름의 `.sha256` 파일을 함께 받습니다. 후보를 소스에서 빌드하면 `release/windows/Suspension-Lab-Setup-1.5.0.exe`가 생성됩니다. [공개 설치 파일](https://github.com/Ulsancl/suspension-simulator/releases)
 
 1. 설치 파일을 실행하고 설치 위치를 선택합니다. 현재 Windows 사용자 계정에 설치하며 관리자 권한을 요구하지 않습니다.
 2. 설치를 마친 뒤 바탕화면 또는 시작 메뉴의 **Suspension Lab** 아이콘을 클릭합니다.
@@ -87,7 +87,7 @@ npm run test:desktop
 
 소스 앱 검사와 소스 없이 실행하는 배포 EXE 검사는 구분합니다. 전체 기준·환경·한계는 [제품 평가 기록](consumer-release.md)에 기록하며 원격 CI 성공은 이 로컬 평가에 포함하지 않으며 실제 실행 상태는 [Actions](https://github.com/Ulsancl/suspension-simulator/actions)에서 확인합니다.
 
-## 현재 1.3.0 확인 기록
+## 1.3.0 확인 기록
 
 2026-10-01, Windows 11 Home 빌드 26200 x64 · Node.js 24.19.0 · Electron 44.5.1에서 확인했습니다.
 

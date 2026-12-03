@@ -1,0 +1,71 @@
+name: Verify Windows installer upgrade
+
+on:
+  push:
+    branches: ['release-candidate/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.19.0'
+          cache: npm
+      - name: Build the unsigned candidate from the checked-out SHA
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/esbuild/install.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run package:desktop
+      - name: Install v1.4.1, upgrade in place and replay offline
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $directory = Join-Path $env:RUNNER_TEMP 'suspension-installed'
+          $data = Join-Path $env:APPDATA 'Suspension Lab'
+          if ((Test-Path $directory) -or (Test-Path $data) -or $env:SUSPENSION_LAB_DATA_DIR) { throw 'Expected a clean Windows account' }
+          $exe = Join-Path $directory 'Suspension Lab.exe'
+          $baseline = Join-Path $env:RUNNER_TEMP 'Suspension-Lab-Setup-1.4.1.exe'
+          Invoke-WebRequest 'https://github.com/Ulsancl/suspension-simulator/releases/download/v1.4.1/Suspension-Lab-Setup-1.4.1.exe' -OutFile $baseline
+          if ((Get-FileHash $baseline).Hash -ne 'd9f2668490c9b3d3d77a2d52d8c6727f49b4c1426b795a0c0d943c8a26cec1e1') { throw 'Public v1.4.1 installer checksum mismatch' }
+          $old = Start-Process $baseline -ArgumentList '/currentuser', '/S', "/D=$directory" -WindowStyle Hidden -Wait -PassThru
+          if ($old.ExitCode -ne 0 -or (Get-Item $exe).VersionInfo.FileVersion -ne '1.4.1') { throw 'v1.4.1 install failed' }
+          $before = Join-Path $env:RUNNER_TEMP 'before.suspension.json'
+          ./tests/installed-project.ps1 -Mode Seed -Executable $exe -ExportPath $before
+
+          $candidate = Get-Item "release/windows/Suspension-Lab-Setup-$version.exe"
+          $digest = (Get-FileHash $candidate.FullName).Hash
+          if ($digest -ne (Get-Content -Raw "$($candidate.FullName).sha256").Trim().Split(' ')[0]) { throw 'Candidate checksum mismatch' }
+          $rule = New-NetFirewallRule -DisplayName 'Suspension Lab offline upgrade test' -Program $exe -Profile Any -Direction Outbound -Action Block
+          try {
+            # This disposable runner must enforce the app-specific block before the first candidate launch.
+            $inactive = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.Enabled -ne 'True' })
+            if ($inactive.Count) { Set-NetFirewallProfile -Profile $inactive.Name -Enabled True }
+            $profiles = Get-NetFirewallProfile -PolicyStore ActiveStore
+            if (@($profiles | Where-Object { $_.Enabled -ne 'True' }).Count) { throw 'Offline rule is not enforced' }
+            $new = Start-Process $candidate.FullName -ArgumentList '/currentuser', '/S' -WindowStyle Hidden -Wait -PassThru
+            if ($new.ExitCode -ne 0 -or (Get-Item $exe).VersionInfo.FileVersion -ne $version) { throw 'Upgrade did not replace the previous installation' }
+            foreach ($file in @('Suspension Lab.exe', 'resources/app.asar')) {
+              if ((Get-FileHash (Join-Path $directory $file)).Hash -ne (Get-FileHash (Join-Path 'release/windows/win-unpacked' $file)).Hash) { throw "Installed payload mismatch: $file" }
+            }
+            $after = Join-Path $env:RUNNER_TEMP 'after.suspension.json'
+            ./tests/installed-project.ps1 -Mode Verify -Executable $exe -ExportPath $after
+            node tests/compare-upgraded-project.mjs $before $after
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            "Verified $env:GITHUB_SHA, Windows x64 installer $($candidate.Name), SHA-256 $digest" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          } finally {
+            $rule | Remove-NetFirewallRule
+          }
