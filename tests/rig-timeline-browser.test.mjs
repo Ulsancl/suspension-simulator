@@ -11,6 +11,10 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 1000
 const page = await context.newPage();
 page.setDefaultTimeout(60_000);
 const errors = [];
+const modelResponses = new Map();
+page.on('response', response => {
+  if (new URL(response.url()).pathname.endsWith('.glb')) modelResponses.set(response.url(), response);
+});
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 const inspect = () => page.evaluate(() => {
@@ -23,12 +27,12 @@ const inspect = () => page.evaluate(() => {
 });
 
 try {
+  await page.clock.install();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.suspensionLab?.getSceneDiagnostics().asset);
   const assetURL = new URL((await inspect()).asset.url, url).href;
-  assert.ok(await page.evaluate(address => performance.getEntriesByName(address).length > 0, assetURL));
-  const response = await context.request.get(assetURL);
-  assert.ok(response.ok());
+  const response = modelResponses.get(assetURL);
+  assert.ok(response?.ok(), 'The page loaded the displayed GLB');
   const model = await response.body();
   assert.equal(model.subarray(0, 4).toString(), 'glTF');
   assert.equal(model.readUInt32LE(8), model.length);
@@ -75,12 +79,22 @@ try {
   await slider.focus();
   await slider.press('Home');
   assert.equal((await inspect()).pose.time, 0);
-  await page.locator('#timeline-play').click();
-  await page.waitForFunction(() => window.suspensionLab.displayedState().time > .04);
-  await page.locator('#timeline-play').click();
-  const paused = await inspect();
-  assert.ok(paused.pose.time > 0);
-  assert.equal(paused.live.time, initial.live.time);
+  // Deliver real animation frames for a known interval, independent of GPU and input latency.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
+  try {
+    const play = page.locator('#timeline-play');
+    await play.click({ force: true });
+    assert.equal(await play.getAttribute('aria-pressed'), 'true');
+    await page.clock.runFor(300);
+    await play.click({ force: true });
+    assert.equal(await play.getAttribute('aria-pressed'), 'false');
+    const paused = await inspect();
+    assert.ok(paused.pose.time > .04 && paused.pose.time < initial.live.time);
+    assert.equal(paused.live.time, initial.live.time);
+    assert.equal(paused.asset.time, paused.pose.time);
+  } finally {
+    await page.clock.resume();
+  }
   await page.locator('#timeline-now').click();
   assert.equal((await inspect()).pose.time, initial.live.time);
 
