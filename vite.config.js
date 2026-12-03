@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { defineConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
+const publicShellFiles = ['manifest.webmanifest', 'app-icon.svg', 'app-icon-192.png', 'app-icon-512.png', 'THREE-LICENSE.txt'];
+const digest = (bytes, encoding) => createHash('sha256').update(bytes).digest(encoding);
 let publicDir;
-const shellFiles = ['sw.js', 'manifest.webmanifest', 'app-icon.svg', 'app-icon-192.png', 'app-icon-512.png', 'THREE-LICENSE.txt'];
 
 export default defineConfig({
   // Keep the independent simulator's HTML and dependency copies out of this app's optimizer.
@@ -12,21 +13,24 @@ export default defineConfig({
   resolve: { dedupe: ['three'] },
   server:{watch:{ignored:['**/.security-stage-*', '**/.security-stage-*/**', '**/output/**','**/release/**','**/dist/**','**/transmission-lab/**','**/.codex/**']}},
   plugins: [{
-    name: 'offline-asset-manifest',
+    name: 'offline-release-shell',
     apply: 'build',
     configResolved(config) { publicDir = config.publicDir; },
-    generateBundle(_options, bundle) {
-      const names = Object.keys(bundle).sort();
-      const assets = names.filter(name => name.startsWith('assets/')).map(name => '/' + name);
-      const hash = createHash('sha256');
-      for (const name of names) {
-        const file = bundle[name];
-        hash.update(name).update(file.type === 'chunk' ? file.code : file.source);
-      }
-      for (const name of shellFiles) hash.update(name).update(fs.readFileSync(path.join(publicDir, name)));
-      const worker = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8');
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: worker.replace('__BUILD_ID__', hash.digest('hex').slice(0, 24)) });
-      this.emitFile({ type: 'asset', fileName: 'asset-manifest.json', source: JSON.stringify(assets) });
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const files = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort();
+        const shell = [
+          ['/', bundle['index.html'].source],
+          ...publicShellFiles.map(name => ['/' + name, readFileSync(path.join(publicDir, name))]),
+          ...files.map(name => ['/' + name, bundle[name].code ?? bundle[name].source]),
+        ];
+        const manifest = JSON.stringify(shell.map(([url, bytes]) => [url, `sha256-${digest(bytes, 'base64')}`]));
+        const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8');
+        const cache = `suspension-lab-${digest(manifest + '\n' + worker, 'hex')}`;
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const CACHE = ${JSON.stringify(cache)};\nconst SHELL = ${manifest};\n${worker}` });
+        this.emitFile({ type: 'asset', fileName: 'asset-manifest.json', source: JSON.stringify(files.map(name => '/' + name)) });
+      },
     },
   }],
   build: { emptyOutDir: false },
