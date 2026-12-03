@@ -41,6 +41,7 @@ function message(text, error = false) {
   clearTimeout(message.timer); message.timer = setTimeout(() => { toast.hidden = true; }, 4500);
 }
 function setRunning(value) {
+  const wasRunning = running;
   running = !!value; last = performance.now();
   const startLabel = reviewTime === null ? '시뮬레이션 시작' : '기록 재생';
   $('#run-btn').innerHTML = running ? '<span aria-hidden="true">Ⅱ</span> 일시정지' : `<span aria-hidden="true">▶</span> ${startLabel}`;
@@ -49,6 +50,8 @@ function setRunning(value) {
   $('#timeline-play').setAttribute('aria-pressed', String(running));
   $('#run-status').textContent = reviewTime !== null ? '기록 탐색' : running ? 'RUNNING · 시험 중' : 'READY · 일시정지';
   $('#run-status').dataset.running = String(running);
+  // A pause may land between display frames. Publish the final sample immediately.
+  if (wasRunning && !running) update(true);
 }
 function seek(time) {
   reviewTime = time;

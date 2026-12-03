@@ -92,6 +92,8 @@ try {
     assert.ok(paused.pose.time > .04 && paused.pose.time < initial.live.time);
     assert.equal(paused.live.time, initial.live.time);
     assert.equal(paused.asset.time, paused.pose.time);
+    assert.equal(paused.timeHud, `t ${paused.pose.time.toFixed(3)} s`);
+    assert.equal(Number(await playhead.getAttribute('data-time')), paused.pose.time);
   } finally {
     await page.clock.resume();
   }
