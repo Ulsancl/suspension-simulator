@@ -204,13 +204,20 @@ export class SuspensionSimulation {
   /** Changes start a fresh, statically trimmed experiment. */
   configure(patch) { return this.reset({ ...this.config, ...patch }); }
 
-  _evaluate(vector, time) {
+  _evaluate(vector, time, roadSample) {
     const config = this.config;
     const speed = config.speed / 3.6;
-    const distance = time * speed;
-    const roadY = roadEnvelope(distance, config);
-    const epsilon = 0.001;
-    const roadVelocity = speed === 0 ? 0 : speed * (roadEnvelope(distance + epsilon, config) - roadEnvelope(distance - epsilon, config)) / (2 * epsilon);
+    if (!roadSample) {
+      const distance = time * speed;
+      const epsilon = 0.001;
+      roadSample = {
+        distance,
+        roadY: roadEnvelope(distance, config),
+        rawRoadY: roadHeight(distance, config),
+        roadVelocity: speed === 0 ? 0 : speed * (roadEnvelope(distance + epsilon, config) - roadEnvelope(distance - epsilon, config)) / (2 * epsilon),
+      };
+    }
+    const { distance, roadY, rawRoadY, roadVelocity } = roadSample;
     const [bodyY, bodyVelocity, wheelY, wheelVelocity] = vector;
     const travel = wheelY - bodyY;
     const forces = suspensionForces(travel, wheelVelocity - bodyVelocity, this._forceConfig, this._curveModel);
@@ -221,7 +228,7 @@ export class SuspensionSimulation {
     return {
       derivative: [config.holderMode === 'fixed' ? 0 : bodyVelocity, bodyAcceleration, wheelVelocity, wheelAcceleration],
       time, distance, bodyY, bodyVelocity, wheelY, wheelVelocity, travel, roadY,
-      rawRoadY: roadHeight(distance, config), roadVelocity, tireCompression, contactForce,
+      rawRoadY, roadVelocity, tireCompression, contactForce,
       ...forces, holderReaction: forces.suspensionForce, bodyAcceleration, wheelAcceleration,
       contact: contactForce > 1e-3, bottomed: travel > config.travelBump,
       toppedOut: travel < -config.travelRebound, wheelRotation: distance / config.tireRadius,
@@ -256,19 +263,27 @@ export class SuspensionSimulation {
     this.assertWorkBudget(dt);
     const limit = this.integrationLimit();
     let remaining = dt, steps = 0;
+    let previousRoadSample;
     while (remaining > 1e-12) {
       if ((steps++ & 127) === 0 && signal?.aborted) { const error = new Error('실험을 취소했습니다.'); error.name = 'AbortError'; throw error; }
       const h = Math.min(limit, remaining);
       const s = this.state;
       const vector = [s.bodyY, s.bodyVelocity, s.wheelY, s.wheelVelocity];
       const time = s.time;
-      const k1 = this._evaluate(vector, time).derivative;
-      const k2 = this._evaluate(vector.map((v, i) => v + h * k1[i] / 2), time + h / 2).derivative;
-      const k3 = this._evaluate(vector.map((v, i) => v + h * k2[i] / 2), time + h / 2).derivative;
-      const k4 = this._evaluate(vector.map((v, i) => v + h * k3[i]), time + h).derivative;
+      // Road input depends on time alone. The two midpoint stages, and the
+      // endpoint stage and sample, share it despite different wheel states.
+      const midpoint = time + h / 2;
+      const endpoint = time + h;
+      const k1 = this._evaluate(vector, time, previousRoadSample).derivative;
+      const second = this._evaluate(vector.map((v, i) => v + h * k1[i] / 2), midpoint);
+      const k2 = second.derivative;
+      const k3 = this._evaluate(vector.map((v, i) => v + h * k2[i] / 2), midpoint, second).derivative;
+      const fourth = this._evaluate(vector.map((v, i) => v + h * k3[i]), endpoint);
+      const k4 = fourth.derivative;
       const next = vector.map((v, i) => v + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6);
-      this._updateState(this._evaluate(next, time + h));
+      this._updateState(this._evaluate(next, endpoint, fourth));
       const a = this.state;
+      previousRoadSample = a;
       const stats = this._stats;
       stats.duration += h;
       stats.bodySquared += a.bodyAcceleration * a.bodyAcceleration * h;
