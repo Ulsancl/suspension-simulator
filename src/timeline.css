@@ -3,7 +3,9 @@
   display: grid;
   gap: 10px;
   padding: 14px 18px;
-  border-top: 1px solid #354c5c;
+  margin-top: 14px;
+  border: 1px solid #354c5c;
+  border-radius: 7px;
   background: #152029;
   color: #e4eff5;
 }
@@ -60,6 +62,9 @@
 .metric-reading strong { font-variant-numeric: tabular-nums; }
 .control-panel select:focus-visible { outline: 2px solid #82ddd3; outline-offset: 2px; }
 .viewport-time { position: absolute; z-index: 2; right: 24px; top: 70px; pointer-events: none; color: #e4eef9; background: #122330e8; border: 1px solid #4a6678; border-radius: 5px; padding: 6px 9px; font: 600 12px var(--mono); }
+@media (max-width: 850px) {
+  .session-timeline { order: 2; width: 100%; margin-top: 0; }
+}
 @media (max-width: 620px) {
   .session-timeline { padding: 12px; }
   .timeline-heading { gap: 6px; }
